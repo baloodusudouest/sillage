@@ -45,6 +45,8 @@ class Config:
     carnet_url: str = ""             # adresse de carnet vue depuis la stack ; avec le jeton, la liste vient de carnet
     jeton: str = ""                  # 0.16 : MAISON_JETON, joint aux demandes à carnet et à Chambre noire ; vide : Immich seul
     jeton_ha: str = ""               # 0.5 : jeton de Home Assistant pour /ha/sejour ; vide : adresse fermée
+    porte_ha_sejours: bool = True    # 0.28 : /ha/sejour (ancienne voie) ; en service : fermée, Registre annonce les séjours ;
+                                     # SILLAGE_PORTE_HA_SEJOURS=oui la rouvre (retour arrière)
     heure_frises: int = 2            # 0.13 : heure de la mise à jour nocturne des frises des invités (heure du conteneur, TZ)
     chambre_noire_url: str = CHAMBRE_NOIRE_URL
     attente_connexion: bool = True   # délai anti-essais ; coupé dans les tests
@@ -67,6 +69,7 @@ def charger() -> Config:
         carnet_url=os.environ.get("SILLAGE_CARNET_URL", "http://carnet:8096").rstrip("/"),
         jeton=maison.jeton_a_envoyer(),                                    # 0.16 : MAISON_JETON seul
         jeton_ha=os.environ.get("SILLAGE_JETON_HA", "").strip(),          # propre à Home Assistant : jamais le jeton commun
+        porte_ha_sejours=os.environ.get("SILLAGE_PORTE_HA_SEJOURS", "").strip().lower() in ("oui", "1", "true", "vrai"),
         heure_frises=int(h) % 24 if (h := (os.environ.get("SILLAGE_HEURE_FRISES") or "2").strip()).isdigit() else 2,
         preparer_au_demarrage=True,
     )

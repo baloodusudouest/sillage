@@ -21,7 +21,7 @@ def connecter(c):
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["immich", "carnet", "millesime", "chambre-noire"]
+IDS = ["immich", "carnet", "millesime", "chambre-noire", "registre"]
 CHAMPS = {"id", "nom", "genre", "cible", "etat", "lit", "ecrit", "reglage", "detail", "verifie_le", "guide",
           "derniere_ecriture", "gestes"}
 

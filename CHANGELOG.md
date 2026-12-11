@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 0.28.0 — 11 décembre 2026 (les séjours viennent de Registre)
+- **Choix de Julien du 11/12/2026 : bascule directe.** Les séjours arrivent de Registre : `PUT /registre/sejours/{id}` (jeton commun `MAISON_JETON`), un séjour = un lit. Sillage refait la page d'invitation de la chambre avec la même règle que Registre (séjour en cours, sinon le prochain, avec tous les lits qui le chevauchent) ; un couple aux mêmes dates a une seule page. La réponse porte la version reçue et le chemin de la page, que Registre donne à Home Assistant. Version déjà reçue : rien ; annulé ou terminé : jamais rouvert ; plus aucune invitation : la page est retirée.
+- Invité retrouvé par sa personne d'Immich (envoyée par Registre), sinon par son nom exact.
+- **Page d'invitation à plusieurs : onglets « Ensemble » puis un par prénom** (choix de Julien du 11/12/2026). Chaque chemin seul ne prend que les photos permises dans la page commune (règle M25 : jamais une photo avec quelqu'un d'autre que les invités et les hôtes).
+- **`/ha/sejour` fermée en service** (410) ; `SILLAGE_PORTE_HA_SEJOURS=oui` la rouvre pour revenir en arrière. **Tant que Registre n'est pas en service, Sillage ne reçoit plus aucun séjour** (accepté par Julien).
+- Connexion : fiche « Registre ». 154 tests verts (dont 36 d'écran). **Jamais essayé sur la vraie installation.**
+
 ## 0.27.0 — 11 décembre 2026 (arbre : ancêtres en bas, enfants en haut)
 
 - **Demande de Julien (11/12/2026)** : dans toutes les vues de l'arbre, les ancêtres sont en bas et les enfants en haut, comme les racines et les branches d'un arbre.

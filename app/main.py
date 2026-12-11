@@ -659,7 +659,12 @@ def _trouver(nom: str) -> dict | None:
 def sejour(corps: dict = Body(...)):
     """Home Assistant prépare l'invitation d'une chambre pour son séjour : les noms des invités, le dernier jour.
     Rend le chemin de la page à afficher (/invite/<jeton>), valable jusqu'au lendemain midi. Sans nom : l'invitation
-    de la chambre est retirée. Rien n'est écrit dans Immich."""
+    de la chambre est retirée. Rien n'est écrit dans Immich.
+    0.28 : ancienne voie, fermée en service (410) — les séjours viennent de Registre (PUT /registre/sejours/{id}) ;
+    SILLAGE_PORTE_HA_SEJOURS=oui la rouvre pour revenir en arrière."""
+    if not ETAT["cfg"].porte_ha_sejours:
+        raise HTTPException(410, "Sillage reçoit les séjours de Registre (0.28) : /ha/sejour est fermée "
+                                 "(SILLAGE_PORTE_HA_SEJOURS=oui pour la rouvrir).")
     chambre = str(corps.get("chambre", "")).strip()[:40]
     if not chambre:
         raise HTTPException(422, "Chambre manquante.")
@@ -686,6 +691,117 @@ def sejour(corps: dict = Body(...)):
     if not ETAT["base"].frise(jeton):                # nouvelle invitation : sa frise se prépare tout de suite, en fond
         _en_fond(_preparer, [jeton])
     return {"chemin": f"/invite/{jeton}", "trouves": [t["nom"] for t in trouves], "manquants": manquants, "expire": expire}
+
+
+# ================================================================ Registre (0.28, jeton commun)
+
+ETATS_REGISTRE = ("reserve", "en_cours", "termine", "annule")
+
+
+def _jeton_commun(request: Request) -> None:
+    acceptes = maison.jetons()
+    if not acceptes:
+        raise HTTPException(404, "Not Found")
+    if not maison.jeton_valide(maison.jeton_propose(request.headers), acceptes):
+        raise HTTPException(401, "Jeton manquant ou invalide.")
+
+
+def _sejours_affiches(vivants: list[dict]) -> list[dict]:
+    """Même règle que Registre : le séjour affiché d'une chambre est celui en cours, sinon le prochain ; la page montre
+    tous les lits qui le chevauchent (un couple aux mêmes dates : une page, leur chemin ensemble)."""
+    auj = date.today().isoformat()
+    en_cours = [s for s in vivants if s["arrivee"] <= auj <= s["depart"]]
+    futurs = sorted((s for s in vivants if s["arrivee"] > auj), key=lambda s: s["arrivee"])
+    affiche = en_cours[0] if en_cours else (futurs[0] if futurs else None)
+    if affiche is None:
+        return []
+    return [s for s in vivants if s["arrivee"] <= affiche["depart"] and affiche["arrivee"] <= s["depart"]]
+
+
+def _personne_d_invite(inv: dict) -> dict | None:
+    """La personne d'Immich d'un invité de Registre : par son identifiant Immich, sinon par son nom exact."""
+    if inv.get("immich_id"):
+        p = next((x for x in _toutes() if x.get("id") == inv["immich_id"]), None)
+        if p:
+            return p
+    return _trouver(inv["nom"])
+
+
+def _refaire_chambre(chambre: str) -> str:
+    """La page d'invitation de la chambre d'après les séjours de Registre ; rend son chemin (vide : pas d'invités)."""
+    groupe = _sejours_affiches(ETAT["base"].registre_vivants(chambre))
+    if not groupe:
+        ETAT["base"].retirer_invites(chambre)
+        return ""
+    noms, trouves, vus = [], [], set()
+    for s in groupe:
+        for inv in s["invites"]:
+            if inv["nom"] in vus:
+                continue
+            vus.add(inv["nom"])
+            noms.append(inv["nom"])
+            p = _personne_d_invite(inv)
+            if p:
+                trouves.append({"id": p["id"], "nom": inv["nom"]})
+    if not noms:
+        ETAT["base"].retirer_invites(chambre)
+        return ""
+    dernier = date.fromisoformat(max(s["depart"] for s in groupe))
+    du = min(s["arrivee"] for s in groupe)
+    expire = datetime.combine(dernier + timedelta(days=1), datetime.min.time()).replace(hour=12).isoformat(timespec="seconds")
+    jeton = ETAT["base"].poser_invite(chambre, trouves or [{"id": "", "nom": n} for n in noms], expire, du,
+                                      dernier.isoformat())
+    if not ETAT["base"].frise(jeton):
+        _en_fond(_preparer, [jeton])
+    return f"/invite/{jeton}"
+
+
+@app.put("/registre/sejours/{rid}")
+def registre_sejour(rid: str, request: Request, corps: dict = Body(...)):
+    """Registre annonce un séjour (un lit) : {id, version, chambre, arrivee, depart, etat, invites:[{nom, personne_id,
+    immich_id}]}. Sillage refait la page d'invitation de la chambre (séjour en cours, sinon le prochain, avec tous les
+    lits qui le chevauchent). Version déjà reçue : rien ; annulé ou terminé : jamais rouvert. Réponse : la version
+    reçue et le chemin de la page de la chambre (vide : pas d'invités), que Registre donne à Home Assistant."""
+    _jeton_commun(request)
+    base = ETAT["base"]
+    rid = str(rid)[:40]
+    try:
+        version = int(corps.get("version"))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "Version manquante.")
+    etat = str(corps.get("etat") or "")
+    chambre = str(corps.get("chambre") or "").strip()[:40]
+    if etat not in ETATS_REGISTRE or not chambre:
+        raise HTTPException(422, "État ou chambre manquant.")
+    try:
+        arrivee = date.fromisoformat(str(corps.get("arrivee") or "")[:10]).isoformat()
+        depart = date.fromisoformat(str(corps.get("depart") or "")[:10]).isoformat()
+    except ValueError:
+        raise HTTPException(422, "Dates illisibles (AAAA-MM-JJ).")
+    if depart < arrivee:
+        raise HTTPException(422, "Dates de séjour impossibles.")
+    invites = []
+    for x in (corps.get("invites") or [])[:4]:
+        nom = " ".join(str((x or {}).get("nom") or "").split())[:80]
+        if nom:
+            invites.append({"nom": nom, "personne_id": str((x or {}).get("personne_id") or "")[:20],
+                            "immich_id": str((x or {}).get("immich_id") or "")[:80]})
+    ancien = base.registre_sejour(rid)
+    if ancien and version <= ancien["version"]:
+        return {"version_recue": ancien["version"], "chemin": _chemin_chambre(ancien["chambre"])}
+    if ancien and ancien["etat"] in ("annule", "termine") and etat != ancien["etat"]:
+        etat = ancien["etat"]                              # jamais rouvert
+    base.poser_registre(rid, version, chambre, arrivee, depart, etat, invites)
+    if ancien and ancien["chambre"] != chambre:
+        _refaire_chambre(ancien["chambre"])
+    chemin = _refaire_chambre(chambre)
+    base.poser_reglage("registre_dernier_appel", datetime.now().isoformat(timespec="seconds"))
+    return {"version_recue": version, "chemin": chemin}
+
+
+def _chemin_chambre(chambre: str) -> str:
+    inv = next((i for i in ETAT["base"].invitations() if i["chambre"] == chambre), None)
+    return f"/invite/{inv['jeton']}" if inv else ""
 
 
 def _pour_invite(c: dict, photos_etapes: dict | None = None) -> dict:
@@ -753,13 +869,20 @@ def _calculer(inv: dict) -> dict:
     commun, chacun, photos_etapes = None, [], {}
     if len(gens) > 1:
         commun = _ensemble(gens, fiches, lire_marques, photos_etapes)
-    elif gens:
-        g = gens[0]
+    # 0.28 (choix de Julien du 11/12/2026) : à plusieurs, le chemin de chacun aussi, en onglets après « Ensemble »
+    # À plusieurs, chaque chemin ne prend que les photos permises dans la page commune (M25 : jamais une photo où il y a
+    # quelqu'un d'autre que les invités et les hôtes).
+    estimees, non_datees = _reperes() if gens else (None, None)
+    hotes_ = {h["id"] for h in ETAT["base"].reglage("hotes", [])} if len(gens) > 1 else set()
+    tous_ = {g["id"] for g in gens}
+    for g in gens:
         fiche = {**fiches.get(g["id"], {"id": g["id"]}), "name": g["nom"]}
-        estimees, non_datees = _reperes()
-        c = _pour_invite(calcul.calculer(fiche, ETAT["immich"].photos_de(g["id"]), _noms_d_albums, _mots(),
+        siennes = [p for p in ETAT["immich"].photos_de(g["id"])
+                   if len(gens) == 1 or tous_ <= _personnes_sur(p) or _personnes_sur(p) <= {g["id"]} | hotes_]
+        c = _pour_invite(calcul.calculer(fiche, siennes, _noms_d_albums, _mots(),
                                          lire_marques(g["id"]), _muets(), estimees=estimees, non_datees=non_datees), photos_etapes)
-        chacun = [c] if c["etapes"] else []
+        if c["etapes"]:
+            chacun.append(c)
     resultat = {"invites": [p["nom"] for p in inv["personnes"]], "commun": commun, "chacun": chacun,
                 "accueil": commun is None and not chacun}
     phares = sorted({e["phare"] for c in ([commun] if commun else []) + chacun for ch in c["chapitres"] for e in ch["etapes"]})
@@ -1730,6 +1853,21 @@ SERVICES.ajouter(
     ecrit="Rien.",
     regle=lambda: bool(ETAT["cfg"].jeton), reglage="MAISON_JETON (jeton commun de la maison)",
     essai=_essai_chambre_noire)
+def _essai_registre():
+    """0.28 : Sillage n'appelle pas Registre ; l'essai lit la dernière annonce reçue."""
+    dernier = ETAT["base"].reglage("registre_dernier_appel")
+    if not dernier:
+        return False, "Rien reçu de Registre pour l'instant."
+    return True, f"Dernière annonce de Registre le {dernier[:16].replace('T', ' à ')}."
+
+
+SERVICES.ajouter(
+    "registre", "Registre", genre="maison", cible="registre",
+    lit="0.28 : chaque séjour annoncé par Registre (un lit : chambre, dates, invités, état ; PUT /registre/sejours/{id}, "
+        "jeton commun MAISON_JETON). La page d'invitation de chaque chambre en est tirée.",
+    ecrit="Rien chez Registre : la réponse à chaque annonce porte le chemin de la page de la chambre, que Registre "
+          "donne à Home Assistant.",
+    regle=lambda: bool(maison.jetons()), reglage="MAISON_JETON (jeton commun de la maison)", essai=_essai_registre)
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 

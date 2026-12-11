@@ -17,6 +17,7 @@ services:
       - SILLAGE_IMMICH_CLE=${SILLAGE_IMMICH_CLE}     # clé d'API Immich, en lecture seule
       - SILLAGE_CARNET_URL=http://carnet:8096          # carnet vu depuis la stack
       - SILLAGE_JETON_HA=${SILLAGE_JETON_HA:-}       # jeton propre à Home Assistant (/ha/sejour) ; vide : adresse fermée
+      # - SILLAGE_PORTE_HA_SEJOURS=oui                # 0.28 : rouvre /ha/sejour (retour arrière avant Registre) ; défaut : fermée
       # 0.16 : les réglages d'usage (mots des temps forts, dossiers muets, place des vignettes, tags de Millésime)
       # se règlent dans l'écran Réglages de Sillage. Ils ont été repris une fois des anciennes variables de la stack
       # (SILLAGE_MOTS, SILLAGE_DOSSIERS_MUETS, SILLAGE_CACHE_MO, SILLAGE_TAG_ESTIMEE, SILLAGE_TAG_NON_DATEE) au premier

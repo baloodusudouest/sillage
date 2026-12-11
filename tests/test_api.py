@@ -348,7 +348,9 @@ def test_deux_invites_une_frise_en_couleurs(monde, c):
     jeton = sejour(client, h, chambre="ado", noms=["Camille ROUSSEL", "Hugo MARCHAND"])["chemin"].split("/")[-1]
     r = client.get(f"/api/invite/{jeton}").json()
     f = r["commun"]
-    assert f["ensemble"] and f["invites"] == ["Camille ROUSSEL", "Hugo MARCHAND"] and r["chacun"] == []
+    assert f["ensemble"] and f["invites"] == ["Camille ROUSSEL", "Hugo MARCHAND"]
+    # 0.28 : le chemin de chacun aussi, pour les onglets « Ensemble / prénoms »
+    assert [x["nom"] for x in r["chacun"]] == ["Camille ROUSSEL", "Hugo MARCHAND"]
     assert [ch["titre"] for ch in f["chapitres"]] == ["Années 1980", "Années 1990", "Années 2000", "Années 2010"]
     vus = {(e["nom"] or e["debut"], e["qui"]) for ch in f["chapitres"] for e in ch["etapes"]}
     assert ("Mariage de Camille et Hugo", "ensemble") in vus

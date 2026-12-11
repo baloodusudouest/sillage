@@ -45,7 +45,8 @@
   let choisis = $state([])
   const basculer = (k) => (choisis = choisis.includes(k) ? choisis.filter((x) => x !== k) : [...choisis, k])
 
-  const chemins = $derived(d ? (d.commun ? [d.commun] : d.chacun) : [])
+  // 0.28 : à plusieurs, « Ensemble » d'abord, puis le chemin de chacun (un onglet par prénom)
+  const chemins = $derived(d ? (d.commun ? [{ ...d.commun, onglet: 'Ensemble' }, ...d.chacun] : d.chacun) : [])
   const vu = $derived(chemins[Math.min(rang, chemins.length - 1)] || null)
   const forts = $derived(vu ? vu.chapitres.reduce((n, c) => n + c.etapes.filter((e) => e.temps_fort).length, 0) : 0)
   const chapitres = $derived.by(() => {
@@ -140,7 +141,7 @@
     {@render aidezMoi()}
   {:else}
     <header class="entete">
-      <h1>{d.commun ? 'Votre chemin ensemble' : chemins.length > 1 ? 'Vos chemins' : 'Votre chemin'}</h1>
+      <h1>{vu?.ensemble ? 'Votre chemin ensemble' : d.commun && vu ? `Le chemin de ${prenom(vu.nom)}` : chemins.length > 1 ? 'Vos chemins' : 'Votre chemin'}</h1>
       {#if vu.ensemble}
         <ul class="legende" aria-label="Montrer le chemin de">
           {#each vu.invites as n, i}
@@ -172,7 +173,7 @@
 
     {#if chemins.length > 1}
       <div class="onglets" role="group" aria-label="Chemin de">
-        {#each chemins as c, i}<button type="button" aria-pressed={i === rang} onclick={() => { rang = i; choisis = [] }}>{c.nom}</button>{/each}
+        {#each chemins as c, i}<button type="button" aria-pressed={i === rang} onclick={() => { rang = i; choisis = [] }}>{c.onglet ?? prenom(c.nom)}</button>{/each}
       </div>
     {/if}
     {#if forts > 0 && forts < vu.etapes}
@@ -186,7 +187,7 @@
       <p class="vide" role="status">Rien ici pour ce choix{!tout && forts ? ' parmi les temps forts' : ''}.
         {#if !tout && forts}<button type="button" class="lien" onclick={() => (tout = true)}>Voir tout</button>{/if}</p>
     {/if}
-    {#key vu.nom}
+    {#key (vu.onglet ?? '') + vu.nom}
       <div class="chemin" bind:this={boite} style:--avancee={avancee}>
         {#each chapitres as c (c.cle)}
           <section aria-label={c.titre}>

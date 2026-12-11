@@ -64,6 +64,10 @@ class Base:
             -- 0.26 : séjours passés de chaque invité (pour « Du nouveau depuis votre dernier séjour »)
             CREATE TABLE IF NOT EXISTS sejours (personne TEXT NOT NULL, du TEXT NOT NULL, fin TEXT NOT NULL,
                                                 PRIMARY KEY (personne, du));
+            -- 0.28 : séjours annoncés par Registre (un par lit) ; la page d'invitation d'une chambre en est tirée
+            CREATE TABLE IF NOT EXISTS registre_sejours (id TEXT PRIMARY KEY, version INTEGER NOT NULL, chambre TEXT NOT NULL,
+                                                         arrivee TEXT NOT NULL, depart TEXT NOT NULL, etat TEXT NOT NULL,
+                                                         invites TEXT NOT NULL DEFAULT '[]', recu_le TEXT NOT NULL);
         """)
         # 0.6 : date d'arrivée, pour l'onglet « Chambres » (bases de la 0.5 : colonne ajoutée)
         if "du" not in [l["name"] for l in self._c.execute("PRAGMA table_info(invites)")]:
@@ -171,6 +175,29 @@ class Base:
             ids = [p.get("id") for p in json.loads(l["personnes"]) if p.get("id")]
             if arrivee and arrivee >= aujourdhui and ids:
                 self._c.executemany("DELETE FROM sejours WHERE personne = ? AND du = ?", [(i, arrivee) for i in ids])
+
+    # ------------------------------------------------------------ 0.28 : séjours de Registre
+    def registre_sejour(self, rid: str) -> dict | None:
+        with self._verrou:
+            l = self._c.execute("SELECT * FROM registre_sejours WHERE id = ?", (rid,)).fetchone()
+        return {**dict(l), "invites": json.loads(l["invites"])} if l else None
+
+    def poser_registre(self, rid: str, version: int, chambre: str, arrivee: str, depart: str, etat: str,
+                       invites: list[dict]) -> None:
+        with self._verrou, self._c:
+            self._c.execute(
+                "INSERT INTO registre_sejours VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                "version = excluded.version, chambre = excluded.chambre, arrivee = excluded.arrivee, "
+                "depart = excluded.depart, etat = excluded.etat, invites = excluded.invites, recu_le = excluded.recu_le",
+                (rid, version, chambre, arrivee, depart, etat, json.dumps(invites, ensure_ascii=False),
+                 datetime.now().isoformat(timespec="seconds")))
+
+    def registre_vivants(self, chambre: str) -> list[dict]:
+        """Les séjours de Registre d'une chambre ni annulés ni terminés."""
+        with self._verrou:
+            ls = self._c.execute("SELECT * FROM registre_sejours WHERE chambre = ? AND etat IN ('reserve', 'en_cours') "
+                                 "ORDER BY arrivee, id", (chambre,)).fetchall()
+        return [{**dict(l), "invites": json.loads(l["invites"])} for l in ls]
 
     def retirer_invites(self, chambre: str) -> None:
         """Chambre libérée par Home Assistant (séjour fini ou annulé) : son invitation part ; 0.26.7 : un séjour
