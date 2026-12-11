@@ -1,7 +1,7 @@
 // 0.23 : l'arbre de vie en 3D (prototype validé par Julien le 27/11/2026), chargé à l'ouverture de cette vue.
-// Le sens se lit sans réfléchir, même en tournant : un étage par génération à hauteur fixe et nommé (« ↑ Parents »,
-// « ↓ Enfants »…), rotation autour de l'axe vertical seulement (l'arbre ne se renverse jamais), sève lumineuse qui
-// descend des parents vers les enfants, lien écrit sur chaque carte. Toucher une carte : `surChoix(id)`.
+// Le sens se lit sans réfléchir, même en tournant : un étage par génération à hauteur fixe et nommé (« ↓ Parents »,
+// « ↑ Enfants »…), rotation autour de l'axe vertical seulement (l'arbre ne se renverse jamais), sève lumineuse qui
+// monte des parents vers les enfants (0.27 : ancêtres en bas, enfants en haut, comme les racines d'un arbre), lien écrit sur chaque carte. Toucher une carte : `surChoix(id)`.
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { annees, initiales, masquee, miseEnPage, prenomNom, teinte } from './famille.js'
@@ -9,7 +9,9 @@ import { annees, initiales, masquee, miseEnPage, prenomNom, teinte } from './fam
 const LAV = new THREE.Color('#a98fd8'), ARG = new THREE.Color('#c9d1dc'), BLANC = new THREE.Color('#e9dcff'), FOND = 0x0b0910
 const ETAGE = 6
 const RAYONS = [0, 4.5, 9, 13.5]
-const ETAGES = { 3: '↑ Arrière-grands-parents', 2: '↑ Grands-parents', 1: '↑ Parents', [-1]: '↓ Enfants', [-2]: '↓ Petits-enfants' }
+const ETAGES = { 3: '↓ Arrière-grands-parents', 2: '↓ Grands-parents', 1: '↓ Parents', [-1]: '↑ Enfants', [-2]: '↑ Petits-enfants' }
+// 0.27 : `g` compte les générations vers les ancêtres (positif) ; à l'écran, la hauteur est `-g * ETAGE`
+const hauteur = (g) => -g * ETAGE
 
 export function webglPossible() {
   try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')) } catch { return false }
@@ -115,7 +117,7 @@ export function creerVie(conteneur, fam, { lienDe = () => '', surChoix = () => {
     const R = Math.max(7, L / (2 * Math.PI)), x0 = X.get(c)
     for (const id of ids) {
       const g = -gen.get(id), a = Math.PI / 2 - ((X.get(id) - x0) * ECH) / R
-      pos.set(id, new THREE.Vector3(Math.cos(a) * R, g * ETAGE, Math.sin(a) * R)); etages.add(g); rayons.set(g, R)
+      pos.set(id, new THREE.Vector3(Math.cos(a) * R, hauteur(g), Math.sin(a) * R)); etages.add(g); rayons.set(g, R)
     }
     const vus = new Set()
     for (const id of ids) {
@@ -133,7 +135,7 @@ export function creerVie(conteneur, fam, { lienDe = () => '', surChoix = () => {
       ps.forEach((p, i) => {
         if (pos.has(p)) return
         const az = azimut + (ps.length > 1 ? (i ? 1 : -1) * ecart : 0)
-        const fin = new THREE.Vector3(Math.cos(az) * RAYONS[g], g * ETAGE, Math.sin(az) * RAYONS[g])
+        const fin = new THREE.Vector3(Math.cos(az) * RAYONS[g], hauteur(g), Math.sin(az) * RAYONS[g])
         pos.set(p, fin); branches.push([origine, fin, g, id, p]); etages.add(g)
         pousser(p, fin, az, g + 1, ecart * 0.5)
       })
@@ -143,11 +145,11 @@ export function creerVie(conteneur, fam, { lienDe = () => '', surChoix = () => {
     fam.fratrie(c).forEach((id, i) => { if (pos.has(id)) return; const a = Math.PI + 0.55 + i * 0.45; pos.set(id, new THREE.Vector3(Math.cos(a) * 7, 0, Math.sin(a) * 7)); liens.push([c, id, 'fratrie']) })
     fam.enfants(c).forEach((id, i, t) => {
       if (pos.has(id)) return
-      const a = -Math.PI / 2 + (i - (t.length - 1) / 2) * 0.9, fin = new THREE.Vector3(Math.cos(a) * 5, -ETAGE, Math.sin(a) * 5)
+      const a = -Math.PI / 2 + (i - (t.length - 1) / 2) * 0.9, fin = new THREE.Vector3(Math.cos(a) * 5, hauteur(-1), Math.sin(a) * 5)
       pos.set(id, fin); branches.push([new THREE.Vector3(0, 0, 0), fin, 1.4, c, id]); etages.add(-1)
       fam.enfants(id).forEach((q, j, u) => {
         if (pos.has(q)) return
-        const b = a + (j - (u.length - 1) / 2) * 0.45, f2 = new THREE.Vector3(Math.cos(b) * 9, -2 * ETAGE, Math.sin(b) * 9)
+        const b = a + (j - (u.length - 1) / 2) * 0.45, f2 = new THREE.Vector3(Math.cos(b) * 9, hauteur(-2), Math.sin(b) * 9)
         pos.set(q, f2); branches.push([fin, f2, 2, id, q]); etages.add(-2)
       })
     })
@@ -161,17 +163,17 @@ export function creerVie(conteneur, fam, { lienDe = () => '', surChoix = () => {
     const { branches, etages, liens } = disposition
     for (const g of etages) {
       const R = disposition.rayons?.get(g) ?? (g > 0 ? RAYONS[g] : g === 0 ? 7 : g === -1 ? 5 : 9)
-      const pts = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * (R + 2.5), g * ETAGE - 1.25, Math.sin(a) * (R + 2.5))) }
+      const pts = []; for (let i = 0; i <= 96; i++) { const a = i / 96 * Math.PI * 2; pts.push(new THREE.Vector3(Math.cos(a) * (R + 2.5), hauteur(g) - 1.25, Math.sin(a) * (R + 2.5))) }
       deco.add(fil(pts, g >= 0 ? ARG : LAV, g === 0 ? 0.3 : 0.14))
       const p = fam.P.get(c)
-      deco.add(etiquetteEtage(g === 0 ? `Génération de ${masquee(p) ? 'cette personne' : prenomNom(p)[0]}` : ETAGES[g] || (g > 0 ? `↑ ${g} générations au-dessus` : `↓ ${-g} générations au-dessous`), g * ETAGE))
+      deco.add(etiquetteEtage(g === 0 ? `Génération de ${masquee(p) ? 'cette personne' : prenomNom(p)[0]}` : ETAGES[g] || (g > 0 ? `↓ ${g} générations au-dessous` : `↑ ${-g} générations au-dessus`), hauteur(g)))
     }
     const seve = []
     for (const [a, b, g, x, y, droit] of branches) {
       const bas = a.y < b.y ? a : b, haut = a.y < b.y ? b : a
       const k = droit ? 0.5 : 0.3                        // sur le cylindre, la branche ne plonge pas vers l'axe
       const milieu = new THREE.Vector3((bas.x + haut.x) * k, (bas.y + haut.y) / 2, (bas.z + haut.z) * k)
-      const courbe = new THREE.QuadraticBezierCurve3(haut, milieu, bas)
+      const courbe = new THREE.QuadraticBezierCurve3(bas, milieu, haut)   // 0.27 : la sève part des ancêtres, en bas
       const lum = surligne?.aretes.has(x + '|' + y)
       deco.add(new THREE.Mesh(new THREE.TubeGeometry(courbe, 24, lum ? 0.3 : droit ? 0.07 : Math.max(0.07, 0.34 - Math.abs(g) * 0.07), 8),
         new THREE.MeshBasicMaterial({ color: lum ? BLANC : LAV.clone().lerp(ARG, Math.min(1, Math.max(0, g) / 3)), transparent: true,
@@ -204,9 +206,10 @@ export function creerVie(conteneur, fam, { lienDe = () => '', surChoix = () => {
       const R = Math.max(...[...disposition.pos.values()].map((v) => v.length()), 8)
       const portrait = conteneur.clientWidth < conteneur.clientHeight
       const Rc = disposition.rayons ? Math.max(...disposition.rayons.values()) : 0
+      const ys = [...disposition.pos.values()].map((v) => v.y), mi = (Math.min(...ys) + Math.max(...ys)) / 2   // 0.27 : regard au milieu des étages
       cible = Rc
-        ? { pos: new THREE.Vector3(0, 7, Rc + (portrait ? 46 : 30)), regard: new THREE.Vector3(0, 1, Rc * 0.45), t0: performance.now(), de: camera.position.clone(), deR: controls.target.clone() }
-        : { pos: new THREE.Vector3(0, 9, R * (portrait ? 2.9 : 1.7) + 6), regard: new THREE.Vector3(0, 4, 0), t0: performance.now(), de: camera.position.clone(), deR: controls.target.clone() }
+        ? { pos: new THREE.Vector3(0, mi + 6, Rc + (portrait ? 46 : 30)), regard: new THREE.Vector3(0, mi, Rc * 0.45), t0: performance.now(), de: camera.position.clone(), deR: controls.target.clone() }
+        : { pos: new THREE.Vector3(0, mi + 5, R * (portrait ? 2.9 : 1.7) + 6), regard: new THREE.Vector3(0, mi, 0), t0: performance.now(), de: camera.position.clone(), deR: controls.target.clone() }
       monde.rotation.y = 0
     }
     // 0.26.2 : un chemin allumé est tourné face à l'écran (milieu de ses personnes), et ne tourne plus tout seul

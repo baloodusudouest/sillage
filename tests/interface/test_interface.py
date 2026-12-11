@@ -446,6 +446,34 @@ def test_022_arbre_du_proprietaire(page):
     sans_debordement(page)
 
 
+def test_027_ancetres_en_bas_enfants_en_haut(page):
+    """0.27 : dans toutes les vues à plat, les parents sont sous la personne et les enfants au-dessus (la Vie 3D suit
+    la même règle par `hauteur(g)` dans vie.js)."""
+    _connecte(page, "/#/chemin/" + CAMILLE)
+    page.wait_for_selector(".etape")
+    page.get_by_role("button", name="Voir son arbre de famille").click()
+    page.get_by_role("dialog", name="L'arbre de Camille ROUSSEL").wait_for()
+    if page.get_by_role("button", name="Compris").count():
+        page.get_by_role("button", name="Compris").click()
+    plan = page.locator("svg.plan")
+
+    def y(nom):
+        b = plan.locator(f".personne[aria-label='{nom}']").first.bounding_box()
+        return b["y"] + b["height"] / 2
+
+    for vue in ("Arbre", "Éventail"):
+        page.get_by_role("button", name=vue, exact=True).click()
+        plan.locator(".personne").first.wait_for()
+        assert y("Léa MARCHAND") < y("Camille ROUSSEL") < y("Victor ROUSSEL"), vue    # fille au-dessus, père dessous
+    # « Lien avec… » de Camille à son père : le père en bas
+    page.get_by_role("button", name="Lien avec…").click()
+    page.locator(".panneau").get_by_role("button", name=re.compile("^Victor ROUSSEL")).first.click()
+    page.locator(".resultat").get_by_role("button", name="Fermer").wait_for()
+    assert y("Camille ROUSSEL") < y("Victor ROUSSEL")
+    page.keyboard.press("Escape")
+    page.keyboard.press("Escape")
+
+
 def test_022_arbre_de_l_invite_et_proposition(page):
     jetons = invitations()
     page.context.clear_cookies()

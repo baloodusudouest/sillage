@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 0.27.0 — 11 décembre 2026 (arbre : ancêtres en bas, enfants en haut)
+
+- **Demande de Julien (11/12/2026)** : dans toutes les vues de l'arbre, les ancêtres sont en bas et les enfants en haut, comme les racines et les branches d'un arbre.
+- **Vie 3D** (`vie.js`) : étages dessinés à `hauteur(g) = -g * ETAGE` (Proches et Tout l'arbre) ; étiquettes « ↓ Parents », « ↓ Grands-parents », « ↑ Enfants »… ; la sève monte des parents vers les enfants ; la caméra regarde le milieu des étages.
+- **Éventail** (`vues2d.js`) : demi-disque des ancêtres tourné vers le bas (côté du père toujours à gauche, noms le long du rayon jamais à l'envers) ; conjoint·e, frères et sœurs, enfants et petits-enfants empilés au-dessus.
+- **Arbre complet** : génération `g` dessinée à `-g * H`, traits de famille partant du haut des parents vers le bas des enfants.
+- **« Lien avec… »** (schéma à plat) : on descend vers l'ancêtre commun puis on remonte vers la personne cherchée.
+- Même règle pour les invités (même composant). Test d'écran `test_027_ancetres_en_bas_enfants_en_haut` (échoue sur la 0.26.7). Jamais essayé sur la vraie installation.
+
 ## 0.26.7 — 28 novembre 2026 (séjour annulé : la chambre libérée, le séjour oublié)
 
 - **Constaté le 27/11/2026 sur la vraie installation** : un séjour annulé dans la carte de réservation de Home Assistant restait plus d'une heure dans l'onglet Chambres. Cause côté Home Assistant (`sillage_invites.yaml` v1.3 ne prévenait pas Sillage), corrigée par `sillage_invites.yaml` v1.4.

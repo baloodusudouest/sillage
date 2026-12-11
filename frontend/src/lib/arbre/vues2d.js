@@ -1,5 +1,5 @@
 // 0.23 : les vues à plat de l'arbre (SVG) : éventail, arbre complet (sablier retiré en 0.24, mise en page dans famille.js). Prototypes validés par Julien le
-// 27/11/2026. Glisser pour se déplacer, pincer (ou molette) pour zoomer, toucher une personne : `surChoix(id)`.
+// 27/11/2026. 0.27 : dans toutes les vues, les ancêtres en bas et les enfants en haut (choix de Julien, 11/12/2026). Glisser pour se déplacer, pincer (ou molette) pour zoomer, toucher une personne : `surChoix(id)`.
 // `surligne` ({ ids, aretes }) : le chemin entre deux personnes brille, le reste s'estompe.
 import { miseEnPage, annees, initiales, masquee, prenomNom, teinte } from './famille.js'
 
@@ -57,7 +57,7 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
     for (let g = 1; g <= G; g++) {
       const nb = 2 ** g, r1 = r0 + (g - 1) * w + 2, r2 = r0 + g * w
       cases[g].forEach((id, k) => {
-        const a1 = Math.PI + (k / nb) * Math.PI, a2 = Math.PI + ((k + 1) / nb) * Math.PI, cote = k < nb / 2
+        const a1 = Math.PI - ((k + 1) / nb) * Math.PI, a2 = Math.PI - (k / nb) * Math.PI, cote = k < nb / 2   // 0.27 : vers le bas, père à gauche
         const p = id ? fam.P.get(id) : null
         if (id) dessines.add(id)
         const lum = id && surligne?.ids.has(id)
@@ -73,7 +73,7 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
           if (no) txt(0, 6, no, { 'font-size': 9.5, fill: '#cfc7dd' }, t)
           txt(0, 18, annees(p), { 'font-size': 9, fill: '#a49cb8' }, t)
         } else {
-          const t = el('g', { transform: `translate(${x},${y}) rotate(${deg - 180}) ${deg < 270 ? 'rotate(180)' : ''}` }, g_)
+          const t = el('g', { transform: `translate(${x},${y}) rotate(${deg < 90 ? deg : deg - 180})` }, g_)   // le long du rayon, jamais à l'envers
           txt(0, -5, pr, { 'font-size': g === 3 ? 10 : 8.5, 'font-weight': 600 }, t)
           txt(0, 7, (p.naissance || '').slice(0, 4), { 'font-size': 8, fill: '#a49cb8' }, t)
         }
@@ -82,27 +82,27 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
     const P0 = fam.P.get(c)
     dessines.add(c)
     const gc = el('g', { class: 'personne', 'data-id': c, role: 'button', 'aria-label': P0.nom || 'Personne' })
-    el('path', { d: arc(0, r0, Math.PI, 2 * Math.PI), fill: '#2a2145', stroke: '#a98fd8', 'stroke-width': 2 }, gc)
-    visage(gc, 0, -25, 12, P0, true)
-    txt(0, -6, prenomNom(P0)[0], { 'font-size': 10.5, 'font-weight': 600 }, gc)
-    let y = 40
+    el('path', { d: arc(0, r0, 0, Math.PI), fill: '#2a2145', stroke: '#a98fd8', 'stroke-width': 2 }, gc)
+    visage(gc, 0, 25, 12, P0, true)
+    txt(0, 6, prenomNom(P0)[0], { 'font-size': 10.5, 'font-weight': 600 }, gc)
+    let y = -40                                         // 0.27 : la famille d'après monte au-dessus de l'éventail
     const rangee = (titre, ids) => {
       if (!ids.length) return
-      txt(0, y, titre, { 'font-size': 11, fill: '#a49cb8' }); y += 38
+      txt(0, y, titre, { 'font-size': 11, fill: '#a49cb8' }); y -= 38
       const w_ = 132, tot = ids.length * w_ - 8
-      ids.forEach((id, i) => carte(-tot / 2 + w_ / 2 + i * w_ - 4, y, id)); y += 46
+      ids.forEach((id, i) => carte(-tot / 2 + w_ / 2 + i * w_ - 4, y, id)); y -= 46
     }
     rangee('Conjoint·e', fam.conjoints(c))
     rangee('Frères et sœurs', fam.fratrie(c))
     rangee('Enfants', fam.enfants(c))
     rangee('Petits-enfants', fam.enfants(c).flatMap((e) => fam.enfants(e)))
-    return { x: -230, y: -(r0 + G * w) - 10, w: 460, h: r0 + G * w + y + 20 }
+    return { x: -230, y: y + 20, w: 460, h: r0 + G * w + 10 - y - 20 }
   }
 
   // ---------------------------------------------------------------- arbre complet
   function complet(c) {
     const { ids, gen, X, W, H } = miseEnPage(fam, c)
-    const Y = (x) => gen.get(x) * H, vus = new Set()
+    const Y = (x) => -gen.get(x) * H, vus = new Set()      // 0.27 : ancêtres en bas, enfants en haut
     for (const a of ids) for (const b of fam.conjoints(a)) {
       if (vus.has(b + '|' + a) || !X.has(b)) continue
       vus.add(a + '|' + b)
@@ -128,10 +128,10 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
       for (const f of fs) { let n = fins.findIndex((d) => d < f.g - 8); if (n < 0) { n = fins.length; fins.push(0) } fins[n] = f.d; f.niveau = n }
       const nb = fins.length
       for (const f of fs) {
-        const ym = r * H - H / 2 + (f.niveau - (nb - 1) / 2) * Math.min(9, 40 / nb)
+        const ym = -r * H + H / 2 + (f.niveau - (nb - 1) / 2) * Math.min(9, 40 / nb)
         const lum = f.enfants.some((e) => f.ps.some((p) => brille(p, e)))
-        ligne(`M${f.mx},${Y(f.ps[0]) + (f.ps.length > 1 ? 0 : 27)} V${ym} M${f.g},${ym} H${f.d}`, { lum, faible: surligne && !lum })
-        for (const e of f.enfants) { const l = f.ps.some((p) => brille(p, e)); ligne(`M${X.get(e)},${ym} V${Y(e) - 27}`, { lum: l, faible: surligne && !l }) }
+        ligne(`M${f.mx},${Y(f.ps[0]) - (f.ps.length > 1 ? 0 : 27)} V${ym} M${f.g},${ym} H${f.d}`, { lum, faible: surligne && !lum })
+        for (const e of f.enfants) { const l = f.ps.some((p) => brille(p, e)); ligne(`M${X.get(e)},${ym} V${Y(e) + 27}`, { lum: l, faible: surligne && !l }) }
       }
     }
     for (const x of ids) carte(X.get(x), Y(x), x, { w: W - 16, centre: x === c })
@@ -144,15 +144,15 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
   }
 
   // ---------------------------------------------------------------- chemin entre deux personnes (0.23.1)
-  // Schéma de parenté : on remonte de la personne au centre jusqu'à l'ancêtre commun (colonne de gauche), puis on
-  // redescend jusqu'à la personne cherchée (colonne de droite) ; un frère, une sœur ou un conjoint décale d'une colonne.
+  // Schéma de parenté : on descend de la personne au centre jusqu'à l'ancêtre commun, en bas (0.27 : ancêtres en bas),
+  // puis on remonte jusqu'à la personne cherchée (colonne de droite) ; un frère, une sœur ou un conjoint décale d'une colonne.
   function cheminVue(c, ch, lienDe) {
     const W = 170, H = 96, pos = []
     let x = 0, y = 0, monte = false
     ch.etapes.forEach((e, i) => {
       if (i) {
-        if (e.rel === 'parent') { if (!monte && pos.length > 1 && !['parent', 'conjoint', null].includes(ch.etapes[i - 1].rel)) x += 1; y -= 1; monte = true }
-        else if (e.rel === 'enfant') { if (monte) { x += 1; monte = false } y += 1 }
+        if (e.rel === 'parent') { if (!monte && pos.length > 1 && !['parent', 'conjoint', null].includes(ch.etapes[i - 1].rel)) x += 1; y += 1; monte = true }
+        else if (e.rel === 'enfant') { if (monte) { x += 1; monte = false } y -= 1 }
         else { x += 1; monte = false }
       }
       pos.push([x * W, y * H])
@@ -160,7 +160,7 @@ export function creerVues2D(svg, fam, { surChoix = () => {} } = {}) {
     for (let i = 1; i < pos.length; i++) {
       const [x0, y0] = pos[i - 1], [x1, y1] = pos[i], rel = ch.etapes[i].rel
       if (rel === 'conjoint') ligne(`M${x0 + (W - 22) / 2},${y0} H${x1 - (W - 22) / 2}`, { lum: true, tirets: fam.ex(ch.etapes[i - 1].id, ch.etapes[i].id) })
-      else if (rel === 'frere') ligne(`M${x0},${y0 - 27} V${y0 - H / 2} H${x1} V${y1 - 27}`, { lum: true })
+      else if (rel === 'frere') ligne(`M${x0},${y0 + 27} V${y0 + H / 2} H${x1} V${y1 + 27}`, { lum: true })
       else { const [hx, hy, bx, by] = y1 < y0 ? [x1, y1, x0, y0] : [x0, y0, x1, y1]; ligne(`M${hx},${hy + 27} V${(hy + by) / 2} H${bx} V${by - 27}`, { lum: true }) }
     }
     ch.etapes.forEach((e, i) => {
