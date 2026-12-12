@@ -32,6 +32,7 @@ def photo(nom, quand, dossier="2020/2020-01-01", visage=0.0, **plus):
 class FauxImmich:
     def __init__(self):
         self.demandes: list[tuple[str, str]] = []
+        self.recherches: list[dict] = []   # 0.29 : les corps des recherches de photos reçues
         self.refuse = 0          # code à répondre partout (401, 500…) ; 0 : tout va bien
         self.personnes = [
             {"id": CAMILLE, "name": "Camille ROUSSEL", "birthDate": "1987-03-14", "isHidden": False},
@@ -58,6 +59,11 @@ class FauxImmich:
         self.tags: dict[str, tuple[str, list[str]]] = {}   # 0.14 : id du tag → (valeur, photos qui le portent)
 
     @staticmethod
+    def _instant(p: dict) -> str:
+        """0.29 : l'instant de prise de vue en UTC (fileCreatedAt, sinon localDateTime), comparable en texte."""
+        return (p.get("fileCreatedAt") or p["localDateTime"]).replace(".000Z", "Z")
+
+    @staticmethod
     def _avec_visages(p: dict, qui: str) -> dict:
         """Comme Immich avec withPeople : toutes les personnes reconnues sur la photo (la personne cherchée, et « aussi »)."""
         vus = {x["id"] for x in p["people"]}
@@ -82,7 +88,12 @@ class FauxImmich:
                 items = [x for liste in self.photos.values() for x in liste if x["id"] in voulues]
                 return httpx.Response(200, json={"assets": {"items": list({x["id"]: x for x in items}.values()), "nextPage": None}})
             ids = corps["personIds"]
+            self.recherches.append(corps)
             items = [self._avec_visages(p, ids[0]) for p in self.photos.get(ids[0], [])]
+            for cle, plus in (("takenAfter", True), ("takenBefore", False)):   # 0.29 : bornes de dates (instants UTC)
+                if cle in corps:
+                    borne = corps[cle]
+                    items = [p for p in items if (self._instant(p) >= borne if plus else self._instant(p) <= borne)]
             if len(ids) > 1:                       # comme Immich : les photos où toutes ces personnes sont reconnues
                 items = [p for p in items if set(ids[1:]) <= {x["id"] for x in p["people"]}]
             return httpx.Response(200, json={"assets": {"items": items, "nextPage": None}})

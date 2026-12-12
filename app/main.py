@@ -42,11 +42,12 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
@@ -180,7 +181,8 @@ async def _immich(_: Request, exc: ErreurImmich):
 def sante(request: Request):
     # 0.18 : + version_socle, taches, copie_base (socle 0.9.0) ; messages d'erreur seulement avec le jeton commun
     # ou une session valide
-    return {"ok": True, "version": __version__, "frises_pretes": len(ETAT["base"].preparees()),
+    # 0.29 : `capacites` (contrat Registre 0.7.0) : Sillage comprend les séjours « repris » et « test »
+    return {"ok": True, "version": __version__, "capacites": list(CAPACITES), "frises_pretes": len(ETAT["base"].preparees()),
             "sillages_prets": len(ETAT["base"].sillages_prets()),                    # 0.25
             **maison.sante(request, jeton_commun=maison.jetons(), session_ok=ETAT["sessions"].connecte(request.cookies))}
 
@@ -696,6 +698,10 @@ def sejour(corps: dict = Body(...)):
 # ================================================================ Registre (0.28, jeton commun)
 
 ETATS_REGISTRE = ("reserve", "en_cours", "termine", "annule")
+CAPACITES = ("repris", "test")          # 0.29 : annoncées dans /health ; Registre n'envoie « repris » ou « test » qu'à qui les a
+REFUS_MINIATURES: dict[str, float] = {}  # 0.29 : photo refusée → quand ; un refus est gardé 10 min (Immich n'est pas relu)
+REFUS_DUREE_S = 600
+PARIS = ZoneInfo("Europe/Paris")        # 0.29 : les dates d'un séjour sont des jours de Paris
 
 
 def _jeton_commun(request: Request) -> None:
@@ -780,6 +786,12 @@ def registre_sejour(rid: str, request: Request, corps: dict = Body(...)):
         raise HTTPException(422, "Dates illisibles (AAAA-MM-JJ).")
     if depart < arrivee:
         raise HTTPException(422, "Dates de séjour impossibles.")
+    drapeaux = {}
+    for cle in ("repris", "test"):                         # 0.29 : absent = faux ; autre chose qu'un booléen = refusé
+        v = corps.get(cle, False)
+        if not isinstance(v, bool):
+            raise HTTPException(422, f"« {cle} » doit être vrai ou faux.")
+        drapeaux[cle] = v
     invites = []
     for x in (corps.get("invites") or [])[:4]:
         nom = " ".join(str((x or {}).get("nom") or "").split())[:80]
@@ -787,21 +799,122 @@ def registre_sejour(rid: str, request: Request, corps: dict = Body(...)):
             invites.append({"nom": nom, "personne_id": str((x or {}).get("personne_id") or "")[:20],
                             "immich_id": str((x or {}).get("immich_id") or "")[:80]})
     ancien = base.registre_sejour(rid)
-    if ancien and version <= ancien["version"]:
-        return {"version_recue": ancien["version"], "chemin": _chemin_chambre(ancien["chambre"])}
+    if ancien and version <= ancien["version"]:           # rejouée : acceptée, sans effet
+        accuse = {"version_recue": ancien["version"]}
+        if not ancien["repris"] and not ancien["test"]:
+            accuse["chemin"] = _chemin_chambre(ancien["chambre"])
+        return accuse
     if ancien and ancien["etat"] in ("annule", "termine") and etat != ancien["etat"]:
         etat = ancien["etat"]                              # jamais rouvert
-    base.poser_registre(rid, version, chambre, arrivee, depart, etat, invites)
+    base.poser_registre(rid, version, chambre, arrivee, depart, etat, invites, **drapeaux)
+    REFUS_MINIATURES.clear()                               # 0.29 : un séjour change, les refus gardés ne valent plus
+    base.poser_reglage("registre_dernier_appel", datetime.now().isoformat(timespec="seconds"))
+    if drapeaux["repris"] or drapeaux["test"]:
+        # 0.29 : « repris » (séjour d'avant Registre) ou « test » : rangé, rien d'autre. Ni page d'invité, ni jeton,
+        # ni frise, ni oubli d'un séjour noté ; la page de la chambre en cours n'est pas touchée. L'accusé d'un séjour
+        # repris ne porte pas de chemin ; celui d'un séjour « test » non plus (aucune page pour lui).
+        # Seule exception : « test » qui change sur un séjour déjà connu : la page de sa chambre est refaite (il en
+        # sort ou y revient), comme pour une annonce normale.
+        if not drapeaux["repris"] and ancien and ancien["test"] != drapeaux["test"]:
+            if ancien["chambre"] != chambre:
+                _refaire_chambre(ancien["chambre"])
+            _refaire_chambre(chambre)
+        return {"version_recue": version} if drapeaux["repris"] else {"version_recue": version, "chemin": ""}
     if ancien and ancien["chambre"] != chambre:
         _refaire_chambre(ancien["chambre"])
-    chemin = _refaire_chambre(chambre)
-    base.poser_reglage("registre_dernier_appel", datetime.now().isoformat(timespec="seconds"))
-    return {"version_recue": version, "chemin": chemin}
+    return {"version_recue": version, "chemin": _refaire_chambre(chambre)}
 
 
 def _chemin_chambre(chambre: str) -> str:
     inv = next((i for i in ETAT["base"].invitations() if i["chambre"] == chambre), None)
     return f"/invite/{inv['jeton']}" if inv else ""
+
+
+# ---------------------------------------------------------------- souvenirs d'un séjour (0.29)
+
+def _quand_paris(photo: dict) -> datetime | None:
+    """Le moment de la prise de vue en heure de Paris (sans fuseau) : `fileCreatedAt` (instant UTC d'Immich) converti,
+    sinon `localDateTime` pris tel quel comme heure de Paris."""
+    brut = photo.get("fileCreatedAt")
+    if brut:
+        try:
+            moment = datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
+            if moment.tzinfo:
+                return moment.astimezone(PARIS).replace(tzinfo=None)
+        except ValueError:
+            pass
+    try:
+        return datetime.fromisoformat(str(photo.get("localDateTime") or "").replace("Z", "+00:00")).replace(tzinfo=None)
+    except ValueError:
+        return None
+
+
+def _invites_immich(sejour: dict) -> list[dict]:
+    """Les invités d'un séjour qui ont un `immich_id` : eux seuls obtiennent des photos (jamais par le nom : un
+    homonyme en nom libre n'a rien)."""
+    return [i for i in sejour["invites"] if UUID.match(i.get("immich_id") or "")]
+
+
+def _dans_le_sejour(sejour: dict, quand: datetime | None) -> bool:
+    return quand is not None and sejour["arrivee"] <= quand.date().isoformat() <= sejour["depart"]
+
+
+@app.get("/registre/sejours/{rid}/photos")
+def registre_photos(rid: str, request: Request, limite: int = Query(24, ge=1, le=200)):
+    """0.29 (contrat Registre, § 5) : les photos prises de l'arrivée au départ inclus (heure de Paris) où au moins un
+    invité du séjour qui a un `immich_id` est reconnu, de la plus ancienne à la plus récente, `limite` au plus.
+    Aucun invité avec `immich_id` : liste vide, Immich n'est pas interrogé. Séjour inconnu : 404."""
+    _jeton_commun(request)
+    sejour = ETAT["base"].registre_sejour(str(rid)[:40])
+    if not sejour:
+        raise HTTPException(404, "Séjour inconnu de Sillage.")
+    # La page n'est donnée que si elle est celle de ce séjour (un séjour repris n'a pas la sienne, et la page d'une
+    # chambre en cours ne doit pas mener à d'autres invités).
+    affiches = _sejours_affiches(ETAT["base"].registre_vivants(sejour["chambre"]))
+    page = _chemin_chambre(sejour["chambre"]) if any(s["id"] == sejour["id"] for s in affiches) else ""
+    trouvees: dict[str, dict] = {}
+    invites = _invites_immich(sejour) if sejour["etat"] != "annule" else []      # annulé : rien ne s'est passé
+    if invites:
+        debut = datetime.fromisoformat(sejour["arrivee"]).replace(tzinfo=PARIS) - timedelta(days=1)
+        fin = datetime.fromisoformat(sejour["depart"]).replace(tzinfo=PARIS) + timedelta(days=2)
+        apres = debut.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")     # marge d'un jour : le tri exact est ici
+        avant = fin.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for inv in invites:
+            for p in ETAT["immich"].photos_entre(inv["immich_id"], apres, avant):
+                quand = _quand_paris(p)
+                if p.get("type") != "IMAGE" or not calcul.visible(p) or not _dans_le_sejour(sejour, quand):
+                    continue
+                fiche = trouvees.setdefault(p["id"], {"quand": quand, "sur": set()})
+                fiche["sur"] |= _personnes_sur(p) | {inv["immich_id"]}
+    photos = [{"id": i, "date": f["quand"].isoformat(timespec="seconds"),
+               "personnes": [x["nom"] for x in invites if x["immich_id"] in f["sur"]],
+               "miniature": f"/registre/photos/{i}/miniature"}
+              for i, f in sorted(trouvees.items(), key=lambda x: (x[1]["quand"], x[0]))[:limite]]
+    return {"page": page, "photos": photos}
+
+
+@app.get("/registre/photos/{asset_id}/miniature")
+def registre_miniature(asset_id: str, request: Request):
+    """0.29 : la miniature d'une photo, lue dans Immich par Sillage (gardée sur disque comme les autres vignettes).
+    Refusée (404) si la photo n'apparaît dans aucun séjour connu : prise pendant ses dates, avec un de ses invités
+    qui a un `immich_id`."""
+    _jeton_commun(request)
+    if not UUID.match(asset_id):
+        raise HTTPException(404, "Photo inconnue de Sillage.")
+    refuse = REFUS_MINIATURES.get(asset_id)
+    if refuse is not None and time.monotonic() - refuse < REFUS_DUREE_S:
+        raise HTTPException(404, "Photo inconnue de Sillage.")           # refus déjà vu : Immich n'est pas relu
+    # Les séjours annulés ne comptent pas : aucun invité n'est venu.
+    candidats = [s for s in ETAT["base"].registre_tous() if s["etat"] != "annule" and _invites_immich(s)]
+    photo = ETAT["immich"].photo(asset_id) if candidats else None        # aucun séjour possible : Immich n'est pas appelé
+    sur, quand = (_personnes_sur(photo), _quand_paris(photo)) if photo else (set(), None)
+    if not (photo and photo.get("type") == "IMAGE" and calcul.visible(photo)
+            and any(_dans_le_sejour(s, quand) and sur & {i["immich_id"] for i in _invites_immich(s)} for s in candidats)):
+        if len(REFUS_MINIATURES) > 5000:
+            REFUS_MINIATURES.clear()
+        REFUS_MINIATURES[asset_id] = time.monotonic()
+        raise HTTPException(404, "Photo inconnue de Sillage.")
+    return _vignette(asset_id, "thumbnail")
 
 
 def _pour_invite(c: dict, photos_etapes: dict | None = None) -> dict:

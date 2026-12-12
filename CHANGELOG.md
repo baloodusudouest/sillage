@@ -1,5 +1,20 @@
 # Journal des versions
 
+## 0.29.0 — 12 décembre 2026 (séjours passés : « repris », « test », photos des souvenirs)
+
+Contrat d'échange Registre 0.7.0 ↔ Gazette 0.34.0, Sillage 0.29.0, carnet 3.13.0 (§ 1 à 3 et 5) ; dossier « Séjours passés » v0.2, critère 6.
+- **`/health`** annonce `"capacites": ["repris", "test"]` : Registre n'envoie ces annonces qu'à un abonné qui les annonce.
+- **`PUT /registre/sejours/{id}`, séjour `repris`** (séjour repris des calendriers de HA) : rangé sous son identifiant Registre, rien d'autre. Aucune page d'invité, aucun jeton, aucune frise préparée, aucun oubli de séjour noté ; les pages de chambre en cours ne bougent pas ; l'accusé ne porte pas de `chemin`. Un séjour repris n'entre jamais dans la page d'une chambre (`registre_vivants` l'écarte), même quand un autre séjour de la chambre est annoncé plus tard.
+- **`test`** : pareil, sans page ni jeton nouveaux (accusé avec `chemin` vide) ; rien n'est supprimé. Peut passer de faux à vrai et inversement (version + 1) ; repassé à faux, le séjour est traité comme un séjour normal.
+- `repris` et `test` valent faux s'ils manquent ; autre chose qu'un booléen : 422. Annonce rejouée (version déjà reçue) : acceptée sans effet. Colonnes `repris` et `test` ajoutées à `registre_sejours` (bases de la 0.28 migrées au démarrage).
+- **`GET /registre/sejours/{id}/photos?limite=24`** (jeton commun) : `{"page", "photos": [{"id", "date", "personnes", "miniature"}]}`. Photos (images seules, ni corbeille, ni archive, ni verrou) prises de l'arrivée au départ **inclus**, en heure de Paris, où un invité du séjour **ayant un `immich_id`** est reconnu ; de la plus ancienne à la plus récente. Aucun invité avec `immich_id` (nom libre, homonyme d'une personne d'Immich, carnet sans `immich_id`) : liste vide et Immich n'est pas interrogé. Séjour inconnu : 404. `page` : le chemin de la page de la chambre si c'est bien celle de ce séjour, sinon vide.
+- **`GET /registre/photos/{asset_id}/miniature`** (jeton commun) : miniature lue dans Immich par Sillage (clé en lecture seule), gardée dans le cache disque des vignettes. 404 pour une photo qui n'est dans aucun séjour connu (hors dates, aucun invité reconnu dessus avec `immich_id`, corbeille, archive, vidéo, identifiant inconnu).
+- `Immich.photos_entre` (recherche par personne et dates, une lecture) et `Immich.photo` (lecture d'une photo et de ses personnes).
+- **Revue d'Ultron** : la miniature ne tient plus compte des séjours **annulés** (leurs photos ne sont pas non plus listées) ; sans séjour possible, Immich n'est pas appelé ; un refus est gardé 10 min en mémoire (`REFUS_MINIATURES`, Immich n'est pas relu) et effacé à chaque annonce de séjour. Quand `test` change sur un séjour déjà connu, la page de sa chambre est refaite (il en sort ou y revient) ; un séjour test reste hors des pages.
+- Jeton commun vide : porte fermée (404, comme `PUT /registre/sejours/{id}`) ; jeton faux : 401.
+- Tests : `tests/test_registre_029.py` (28 tests, faux Immich : bornes et fuseau d'été et d'hiver, invité sans `immich_id`, homonyme en nom libre, miniature hors séjour, porte fermée, repris et test sans page ni jeton, rejeu, capacités). 152 tests du serveur verts.
+- **Jamais essayé sur la vraie installation** : le fuseau (Sillage prend `fileCreatedAt` converti à Paris, sinon `localDateTime` comme heure de Paris), le droit de la clé pour `GET /assets/{id}` et la recherche `takenAfter`/`takenBefore`, le format des miniatures (celui qu'Immich renvoie pour `thumbnail`, WebP par défaut, relayé tel quel), le temps de lecture d'un séjour long, la lecture par Registre 0.7.0.
+
 ## 0.28.1 — 12 décembre 2026 (adresses de programme inconnues : 404)
 - **Garde du socle 0.12.5** (audit « 20 signes » du 12/12/2026) : `/api/…`, `/ha/…` ou `/externe/…` inconnue répond 404 en JSON « Adresse inconnue. » au lieu de la page d'accueil en 200 (l'écran restait sur « Lecture… »). Test `tests/test_adresses_inconnues.py`. **Jamais essayé sur la vraie installation.**
 

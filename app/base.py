@@ -69,6 +69,12 @@ class Base:
                                                          arrivee TEXT NOT NULL, depart TEXT NOT NULL, etat TEXT NOT NULL,
                                                          invites TEXT NOT NULL DEFAULT '[]', recu_le TEXT NOT NULL);
         """)
+        # 0.29 : séjours « repris » des calendriers de HA et séjours « test » (colonnes ajoutées aux bases de la 0.28)
+        cols = [l["name"] for l in self._c.execute("PRAGMA table_info(registre_sejours)")]
+        for col in ("repris", "test"):
+            if col not in cols:
+                self._c.execute(f"ALTER TABLE registre_sejours ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        self._c.commit()
         # 0.6 : date d'arrivée, pour l'onglet « Chambres » (bases de la 0.5 : colonne ajoutée)
         if "du" not in [l["name"] for l in self._c.execute("PRAGMA table_info(invites)")]:
             self._c.execute("ALTER TABLE invites ADD COLUMN du TEXT NOT NULL DEFAULT ''")
@@ -180,24 +186,37 @@ class Base:
     def registre_sejour(self, rid: str) -> dict | None:
         with self._verrou:
             l = self._c.execute("SELECT * FROM registre_sejours WHERE id = ?", (rid,)).fetchone()
-        return {**dict(l), "invites": json.loads(l["invites"])} if l else None
+        return self._registre(l) if l else None
 
     def poser_registre(self, rid: str, version: int, chambre: str, arrivee: str, depart: str, etat: str,
-                       invites: list[dict]) -> None:
+                       invites: list[dict], repris: bool = False, test: bool = False) -> None:
         with self._verrou, self._c:
             self._c.execute(
-                "INSERT INTO registre_sejours VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+                "INSERT INTO registre_sejours (id, version, chambre, arrivee, depart, etat, invites, recu_le, repris, test) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
                 "version = excluded.version, chambre = excluded.chambre, arrivee = excluded.arrivee, "
-                "depart = excluded.depart, etat = excluded.etat, invites = excluded.invites, recu_le = excluded.recu_le",
+                "depart = excluded.depart, etat = excluded.etat, invites = excluded.invites, recu_le = excluded.recu_le, "
+                "repris = excluded.repris, test = excluded.test",
                 (rid, version, chambre, arrivee, depart, etat, json.dumps(invites, ensure_ascii=False),
-                 datetime.now().isoformat(timespec="seconds")))
+                 datetime.now().isoformat(timespec="seconds"), int(repris), int(test)))
 
     def registre_vivants(self, chambre: str) -> list[dict]:
-        """Les séjours de Registre d'une chambre ni annulés ni terminés."""
+        """Les séjours de Registre d'une chambre ni annulés ni terminés. 0.29 : ni « repris » ni « test » : ils ne
+        font jamais la page d'invitation d'une chambre."""
         with self._verrou:
             ls = self._c.execute("SELECT * FROM registre_sejours WHERE chambre = ? AND etat IN ('reserve', 'en_cours') "
-                                 "ORDER BY arrivee, id", (chambre,)).fetchall()
-        return [{**dict(l), "invites": json.loads(l["invites"])} for l in ls]
+                                 "AND repris = 0 AND test = 0 ORDER BY arrivee, id", (chambre,)).fetchall()
+        return [self._registre(l) for l in ls]
+
+    def registre_tous(self) -> list[dict]:
+        """0.29 : tous les séjours connus de Registre, quel que soit leur état (photos et miniatures des souvenirs)."""
+        with self._verrou:
+            ls = self._c.execute("SELECT * FROM registre_sejours ORDER BY arrivee, id").fetchall()
+        return [self._registre(l) for l in ls]
+
+    @staticmethod
+    def _registre(l) -> dict:
+        return {**dict(l), "invites": json.loads(l["invites"]), "repris": bool(l["repris"]), "test": bool(l["test"])}
 
     def retirer_invites(self, chambre: str) -> None:
         """Chambre libérée par Home Assistant (séjour fini ou annulé) : son invitation part ; 0.26.7 : un séjour

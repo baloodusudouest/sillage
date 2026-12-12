@@ -62,6 +62,32 @@ class Immich:
             suite = r["assets"].get("nextPage")
             page = int(suite) if suite else 0
 
+    def photos_entre(self, personne: str, apres: str, avant: str):
+        """0.29 : les photos et vidéos où la personne est reconnue, prises entre deux instants (ISO 8601, UTC :
+        `takenAfter`, `takenBefore` de la recherche d'Immich). Une lecture, comme `photos_de`."""
+        page = 1
+        while page:
+            r = self._lire("/search/metadata", "la lecture des photos d'un séjour",
+                           corps={"personIds": [personne], "takenAfter": apres, "takenBefore": avant,
+                                  "size": 1000, "page": page, "withPeople": True}).json()
+            yield from r["assets"]["items"]
+            suite = r["assets"].get("nextPage")
+            page = int(suite) if suite else 0
+
+    def photo(self, photo: str) -> dict | None:
+        """0.29 : une photo avec les personnes reconnues dessus (GET /assets/{id}) ; None si Immich ne la connaît pas."""
+        try:
+            r = self.client.get(f"/assets/{photo}")
+        except httpx.HTTPError as exc:
+            raise ErreurImmich(f"Immich injoignable pendant la lecture d'une photo ({exc.__class__.__name__}).") from exc
+        if r.status_code == 404:
+            return None
+        if r.status_code in (401, 403):
+            raise ErreurImmich(f"Immich refuse la lecture d'une photo : la clé d'API de Sillage n'en a pas le droit ({r.status_code}).")
+        if r.status_code >= 400:
+            raise ErreurImmich(f"Immich a refusé la lecture d'une photo ({r.status_code}).")
+        return r.json()
+
     def etiquettes(self) -> list[dict]:
         """0.14 : tous les tags d'Immich ({id, value}) : pour retrouver ceux que Millésime pose sur les scans."""
         return self._lire("/tags", "la lecture des tags").json()
