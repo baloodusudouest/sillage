@@ -1,5 +1,8 @@
 # Journal des versions
 
+## 0.28.1 — 12 décembre 2026 (adresses de programme inconnues : 404)
+- **Garde du socle 0.12.5** (audit « 20 signes » du 12/12/2026) : `/api/…`, `/ha/…` ou `/externe/…` inconnue répond 404 en JSON « Adresse inconnue. » au lieu de la page d'accueil en 200 (l'écran restait sur « Lecture… »). Test `tests/test_adresses_inconnues.py`. **Jamais essayé sur la vraie installation.**
+
 ## 0.28.0 — 11 décembre 2026 (les séjours viennent de Registre)
 - **Choix de Julien du 11/12/2026 : bascule directe.** Les séjours arrivent de Registre : `PUT /registre/sejours/{id}` (jeton commun `MAISON_JETON`), un séjour = un lit. Sillage refait la page d'invitation de la chambre avec la même règle que Registre (séjour en cours, sinon le prochain, avec tous les lits qui le chevauchent) ; un couple aux mêmes dates a une seule page. La réponse porte la version reçue et le chemin de la page, que Registre donne à Home Assistant. Version déjà reçue : rien ; annulé ou terminé : jamais rouvert ; plus aucune invitation : la page est retirée.
 - Invité retrouvé par sa personne d'Immich (envoyée par Registre), sinon par son nom exact.
