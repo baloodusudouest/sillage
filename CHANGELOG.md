@@ -1,5 +1,11 @@
 # Journal des versions
 
+## 0.29.1 — 18 décembre 2026 (prêt pour Immich 4)
+- **Prêt pour Immich 4 : recherches par curseur ; marche aussi avec Immich 3.4.** Les recherches de photos (`POST /search/metadata`) passent à la forme structurée d'Immich (`filter` + `cursor`, lue par `nextCursor`), la seule qui reste d'avenir. Plus aucun champ à plat déconseillé (`page`, `personIds`, `takenAfter`…). Rien ne change à l'écran.
+- `app/immich.py` : une seule recherche commune `_chercher` pour `photos_ensemble` (`personIds: {all: […]}`, même intersection qu'avant), `photos_entre` (`takenAt` gte/lte, bornes comprises comme avant), `ids_du_tag` (`tagIds: {any: […]}`). La corbeille est écartée explicitement (`trashedAt: {eq: null}`). Toujours en lecture seule (garde `LECTURES_EN_POST` inchangée). `sonde/sonde.py` : même passage.
+- Faux Immich des tests : forme structurée, `nextCursor`, pages de taille réglable, refus 400 de tout mélange avec un champ à plat (comme le vrai). Tests : `tests/test_immich_curseur.py` (plusieurs pages, aucun champ à plat, formes du filtre). 156 tests du serveur verts.
+- **Jamais essayé sur la vraie installation** (Immich 3.4.3 réel, puis 4.0.0) : l'acceptation du `filter` par le vrai serveur, un très long chemin sur plusieurs pages de curseur.
+
 ## 0.29.0 — 12 décembre 2026 (séjours passés : « repris », « test », photos des souvenirs)
 
 Contrat d'échange Registre 0.7.0 ↔ Gazette 0.34.0, Sillage 0.29.0, carnet 3.13.0 (§ 1 à 3 et 5) ; dossier « Séjours passés » v0.2, critère 6.

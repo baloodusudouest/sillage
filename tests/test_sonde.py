@@ -78,7 +78,7 @@ class FauxImmich(BaseHTTPRequestHandler):
             return self._json(DOSSIERS)
         if chemin == "/search/metadata":
             corps = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            return self._json({"assets": {"items": PHOTOS[corps["personIds"][0]], "nextPage": None}})
+            return self._json({"assets": {"items": PHOTOS[corps["filter"]["personIds"]["all"][0]], "nextCursor": None}})
         if chemin.startswith("/assets/") and chemin.endswith("/thumbnail"):
             self.send_response(200)
             self.send_header("Content-Length", "2048")

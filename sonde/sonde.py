@@ -273,12 +273,17 @@ def e_dossiers():
 
 
 def photos_de(pid: str) -> tuple[list, int]:
-    photos, page, pages = [], 1, 0
-    while page and len(photos) < MAX_PHOTOS:
-        bloc = api("POST", "/search/metadata", json={"personIds": [pid], "page": page, "size": 250})["assets"]
+    photos, curseur, pages = [], None, 0
+    while len(photos) < MAX_PHOTOS:
+        corps = {"filter": {"personIds": {"all": [pid]}, "trashedAt": {"eq": None}}, "size": 250}   # forme structurée (Immich 3.2+)
+        if curseur:
+            corps["cursor"] = curseur
+        bloc = api("POST", "/search/metadata", json=corps)["assets"]
         photos += bloc.get("items", [])
         pages += 1
-        page = int(bloc["nextPage"]) if bloc.get("nextPage") else None
+        curseur = bloc.get("nextCursor")
+        if not curseur:
+            break
     return photos[:MAX_PHOTOS], pages
 
 

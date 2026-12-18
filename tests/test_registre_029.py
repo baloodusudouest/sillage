@@ -171,8 +171,9 @@ def test_fenetre_de_dates_bornes_incluses_heure_de_paris(ouvert):
     assert all(p["personnes"] == ["Camille ROUSSEL"] for p in r["photos"][:1])
     # la recherche d'Immich est faite par personne et par dates (avec une marge, le tri exact est fait par Sillage)
     recherche = faux.recherches[-1]
-    assert recherche["personIds"] == [CAMILLE] and recherche["takenAfter"] < "2026-06-09T22:00:00Z"
-    assert recherche["takenBefore"] > "2026-06-12T22:00:00Z"
+    assert recherche["filter"]["personIds"] == {"all": [CAMILLE]}
+    assert recherche["filter"]["takenAt"]["gte"] < "2026-06-09T22:00:00Z"
+    assert recherche["filter"]["takenAt"]["lte"] > "2026-06-12T22:00:00Z"
 
 
 def test_fuseau_d_hiver(ouvert):

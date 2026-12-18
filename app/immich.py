@@ -48,31 +48,36 @@ class Immich:
             page = page + 1 if r.get("hasNextPage") else 0
         return sortie
 
+    def _chercher(self, filtre: dict, quoi: str, personnes: bool = True):
+        """Recherche d'Immich en forme structurée (`filter` + `cursor`, v3.2 et suivantes, donc Immich 3.4 et 4.0) :
+        aucun champ à plat déconseillé, la corbeille est écartée explicitement, pages suivies par `nextCursor`."""
+        filtre = {**filtre, "trashedAt": {"eq": None}}
+        curseur = None
+        while True:
+            corps = {"filter": filtre, "size": 1000}
+            if personnes:
+                corps["withPeople"] = True
+            if curseur:
+                corps["cursor"] = curseur
+            r = self._lire("/search/metadata", quoi, corps=corps).json()
+            yield from r["assets"]["items"]
+            curseur = r["assets"].get("nextCursor")
+            if not curseur:
+                return
+
     def photos_de(self, personne: str):
         """Toutes les photos et vidéos visibles où la personne est reconnue."""
         yield from self.photos_ensemble([personne])
 
     def photos_ensemble(self, personnes: list[str]):
-        """Les photos où toutes ces personnes sont reconnues ensemble (Immich croise les personnes demandées)."""
-        page = 1
-        while page:
-            r = self._lire("/search/metadata", "la lecture des photos d'une personne",
-                           corps={"personIds": list(personnes), "size": 1000, "page": page, "withPeople": True}).json()
-            yield from r["assets"]["items"]
-            suite = r["assets"].get("nextPage")
-            page = int(suite) if suite else 0
+        """Les photos où toutes ces personnes sont reconnues ensemble (`all` : intersection)."""
+        yield from self._chercher({"personIds": {"all": list(personnes)}}, "la lecture des photos d'une personne")
 
     def photos_entre(self, personne: str, apres: str, avant: str):
         """0.29 : les photos et vidéos où la personne est reconnue, prises entre deux instants (ISO 8601, UTC :
-        `takenAfter`, `takenBefore` de la recherche d'Immich). Une lecture, comme `photos_de`."""
-        page = 1
-        while page:
-            r = self._lire("/search/metadata", "la lecture des photos d'un séjour",
-                           corps={"personIds": [personne], "takenAfter": apres, "takenBefore": avant,
-                                  "size": 1000, "page": page, "withPeople": True}).json()
-            yield from r["assets"]["items"]
-            suite = r["assets"].get("nextPage")
-            page = int(suite) if suite else 0
+        `takenAt` gte/lte, bornes comprises comme les anciens `takenAfter`, `takenBefore`). Une lecture, comme `photos_de`."""
+        yield from self._chercher({"personIds": {"all": [personne]}, "takenAt": {"gte": apres, "lte": avant}},
+                                  "la lecture des photos d'un séjour")
 
     def photo(self, photo: str) -> dict | None:
         """0.29 : une photo avec les personnes reconnues dessus (GET /assets/{id}) ; None si Immich ne la connaît pas."""
@@ -94,14 +99,7 @@ class Immich:
 
     def ids_du_tag(self, tag: str) -> list[str]:
         """0.14 : les identifiants des photos qui portent ce tag (une recherche, donc une lecture)."""
-        ids, page = [], 1
-        while page:
-            r = self._lire("/search/metadata", "la lecture des photos d'un tag",
-                           corps={"tagIds": [tag], "size": 1000, "page": page}).json()
-            ids += [a["id"] for a in r["assets"]["items"]]
-            suite = r["assets"].get("nextPage")
-            page = int(suite) if suite else 0
-        return ids
+        return [a["id"] for a in self._chercher({"tagIds": {"any": [tag]}}, "la lecture des photos d'un tag", personnes=False)]
 
     def album_de(self, photo: str) -> str:
         """Le nom du premier album qui contient la photo ; vide si elle n'est dans aucun."""

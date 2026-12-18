@@ -29,10 +29,17 @@ def photo(nom, quand, dossier="2020/2020-01-01", visage=0.0, **plus):
     return p
 
 
+# Champs « à plat » déconseillés depuis Immich 3.2 : refusés avec `filter`, `orderBy` ou `cursor`, comme par le vrai.
+CHAMPS_A_PLAT = {"page", "personIds", "tagIds", "albumIds", "libraryId", "type", "withDeleted", "takenAfter", "takenBefore",
+                 "isNotInAlbum", "visibility"}
+FILTRES_CONNUS = {"personIds", "tagIds", "takenAt", "trashedAt"}
+
+
 class FauxImmich:
     def __init__(self):
         self.demandes: list[tuple[str, str]] = []
         self.recherches: list[dict] = []   # 0.29 : les corps des recherches de photos reçues
+        self.page_max = 0        # 0 : toutes les photos en une page ; sinon taille des pages (curseur)
         self.refuse = 0          # code à répondre partout (401, 500…) ; 0 : tout va bien
         self.personnes = [
             {"id": CAMILLE, "name": "Camille ROUSSEL", "birthDate": "1987-03-14", "isHidden": False},
@@ -83,20 +90,36 @@ class FauxImmich:
             return httpx.Response(200, json=[{"id": i, "value": v} for i, (v, _) in self.tags.items()])
         if chemin == "/search/metadata" and demande.method == "POST":
             corps = json.loads(demande.content)
-            if "tagIds" in corps:                          # 0.14 : les photos qui portent un tag
-                voulues = set(self.tags.get(corps["tagIds"][0], ("", []))[1])
-                items = [x for liste in self.photos.values() for x in liste if x["id"] in voulues]
-                return httpx.Response(200, json={"assets": {"items": list({x["id"]: x for x in items}.values()), "nextPage": None}})
-            ids = corps["personIds"]
             self.recherches.append(corps)
-            items = [self._avec_visages(p, ids[0]) for p in self.photos.get(ids[0], [])]
-            for cle, plus in (("takenAfter", True), ("takenBefore", False)):   # 0.29 : bornes de dates (instants UTC)
-                if cle in corps:
-                    borne = corps[cle]
-                    items = [p for p in items if (self._instant(p) >= borne if plus else self._instant(p) <= borne)]
-            if len(ids) > 1:                       # comme Immich : les photos où toutes ces personnes sont reconnues
-                items = [p for p in items if set(ids[1:]) <= {x["id"] for x in p["people"]}]
-            return httpx.Response(200, json={"assets": {"items": items, "nextPage": None}})
+            plat = sorted(set(corps) & CHAMPS_A_PLAT)      # comme le vrai Immich : pas de mélange avec la forme structurée
+            if plat and ({"filter", "orderBy", "cursor"} & set(corps)):
+                return httpx.Response(400, json={"message": f"Deprecated field {plat[0]} cannot be combined with filter/orderBy/cursor"})
+            if plat or "filter" not in corps:
+                return httpx.Response(400, json={"message": "forme structurée attendue (filter)"})
+            filtre = corps["filter"]
+            if set(filtre) - FILTRES_CONNUS:
+                return httpx.Response(400, json={"message": "champ inconnu dans filter"})
+            if filtre.get("trashedAt") != {"eq": None}:
+                return httpx.Response(400, json={"message": "Sillage doit écarter la corbeille explicitement"})
+            if "tagIds" in filtre:                          # 0.14 : les photos qui portent un tag
+                voulues = set(self.tags.get(filtre["tagIds"]["any"][0], ("", []))[1])
+                items = [x for liste in self.photos.values() for x in liste if x["id"] in voulues]
+                items = list({x["id"]: x for x in items}.values())
+            else:
+                ids = filtre["personIds"]["all"]
+                items = [self._avec_visages(p, ids[0]) for p in self.photos.get(ids[0], [])]
+                borne = filtre.get("takenAt", {})           # 0.29 : bornes de dates (instants UTC)
+                if "gte" in borne:
+                    items = [p for p in items if self._instant(p) >= borne["gte"]]
+                if "lte" in borne:
+                    items = [p for p in items if self._instant(p) <= borne["lte"]]
+                if len(ids) > 1:                       # comme Immich : les photos où toutes ces personnes sont reconnues
+                    items = [p for p in items if set(ids[1:]) <= {x["id"] for x in p["people"]}]
+            debut = int(corps.get("cursor") or 0)           # curseur = position de départ ; page_max 0 : tout d'un coup
+            taille = self.page_max or len(items) or 1
+            page = items[debut:debut + taille]
+            suite = str(debut + taille) if debut + taille < len(items) else None
+            return httpx.Response(200, json={"assets": {"items": page, "count": len(page), "nextCursor": suite}})
         if chemin == "/albums":
             nom = self.albums.get(demande.url.params.get("assetId"))
             return httpx.Response(200, json=[{"albumName": nom, "id": ident(nom)}] if nom else [])
