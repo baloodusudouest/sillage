@@ -257,6 +257,50 @@ def test_016_restaurer_les_reglages(page):
     sans_debordement(page)
 
 
+def test_liste_de_plus_de_5_elements_repliee_puis_ouverte_au_clic_0300(page):
+    """0.30.0 : « Photos mises de côté » (Chemin › Tes corrections) : avec 6 photos la liste est repliée au départ et
+    s'ouvre au clic ; avec 5 elle est ouverte (aucune mémoire de l'état)."""
+    page.goto(page.base + "/#/chemin/" + CAMILLE)
+    page.locator(".chemin li.etape").first.wait_for(state="attached")
+    etat = page.evaluate(f"""async () => {{
+        const c = await (await fetch('/api/chemin/{CAMILLE}')).json()
+        return {{de_cote: c.de_cote.length,
+                 ids: c.chapitres.flatMap((x) => x.etapes).flatMap((e) => e.photos).map((p) => p.id).slice(0, 6)}} }}""")
+    ids, avant = etat["ids"], etat["de_cote"]
+    assert avant == 0 and len(ids) == 6, "le faux Immich doit donner au moins 6 photos à Camille, aucune mise de côté"
+    # `poser` : la photo qui reçoit la marque « pas_elle » ; `effacer` : celles dont on la retire
+    marque = f"""async ([champ, id]) => (await fetch('/api/chemin/{CAMILLE}/marque', {{method: 'POST',
+        headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{sorte: 'pas_elle', [champ]: champ === 'poser' ? id : [id]}})}})).status"""
+    try:
+        for i in ids:
+            assert page.evaluate(marque, ["poser", i]) == 200
+        page.reload()
+        page.get_by_role("button", name="Afficher 6 photos mises de côté").click()
+        bloc = page.locator("details[data-repliable]", has=page.locator("summary", has_text="Photos mises de côté"))
+        bloc.wait_for()
+        assert int(bloc.locator("summary span[aria-label]").first.inner_text()) == 6
+        assert bloc.get_attribute("open") is None
+        assert not bloc.locator("ul.cote li").first.is_visible()
+        bloc.locator("summary").click()
+        assert bloc.get_attribute("open") is not None
+        assert bloc.locator("ul.cote li").first.is_visible()
+        assert bloc.locator("summary").bounding_box()["height"] >= 44
+        sans_debordement(page)
+        bloc.locator("summary").click()
+        assert bloc.get_attribute("open") is None
+        # on en remet une : 5 photos, la liste est ouverte au départ
+        assert page.evaluate(marque, ["effacer", ids[0]]) == 200
+        page.reload()
+        page.get_by_role("button", name="Afficher 5 photos mises de côté").click()
+        bloc = page.locator("details[data-repliable]", has=page.locator("summary", has_text="Photos mises de côté"))
+        bloc.wait_for()
+        assert int(bloc.locator("summary span[aria-label]").first.inner_text()) == 5
+        assert bloc.get_attribute("open") is not None
+    finally:                                                        # les écrans partagent le même serveur : on remet tout
+        for i in ids:
+            page.evaluate(marque, ["effacer", i])
+
+
 # ------------------------------------------------------------ 0.5 : la page d'un invité
 
 def invitations():
@@ -567,45 +611,3 @@ def test_026_du_nouveau_pour_l_invite(page):
     bloc.get_by_role("button").first.click()
     page.wait_for_timeout(600)
     page.unroute(f"**/api/invite/{jeton}")
-
-
-def test_liste_de_plus_de_5_elements_repliee_puis_ouverte_au_clic_0300(page):
-    """0.30.0 : « Photos mises de côté » (Chemin › Tes corrections) : avec 6 photos la liste est repliée au départ et
-    s'ouvre au clic ; avec 5 elle est ouverte (aucune mémoire de l'état)."""
-    page.goto(page.base + "/#/chemin/" + CAMILLE)
-    page.get_by_role("button", name=re.compile("^Communion")).wait_for()
-    ids = page.evaluate(f"""async () => {{
-        const c = await (await fetch('/api/chemin/{CAMILLE}')).json()
-        return c.chapitres.flatMap((x) => x.etapes).flatMap((e) => e.photos).map((p) => p.id).slice(0, 6) }}""")
-    assert len(ids) == 6, "le faux Immich doit donner au moins 6 photos à Camille"
-    # `poser` : la photo qui reçoit la marque « pas_elle » ; `effacer` : celles dont on la retire
-    marque = f"""async ([champ, id]) => (await fetch('/api/chemin/{CAMILLE}/marque', {{method: 'POST',
-        headers: {{'Content-Type': 'application/json'}}, body: JSON.stringify({{sorte: 'pas_elle', [champ]: champ === 'poser' ? id : [id]}})}})).status"""
-    try:
-        for i in ids:
-            assert page.evaluate(marque, ["poser", i]) == 200
-        page.reload()
-        page.get_by_role("button", name="Afficher 6 photos mises de côté").click()
-        bloc = page.locator("details[data-repliable]", has=page.locator("summary", has_text="Photos mises de côté"))
-        bloc.wait_for()
-        assert int(bloc.locator("summary span[aria-label]").first.inner_text()) == 6
-        assert bloc.get_attribute("open") is None
-        assert not bloc.locator("ul.cote li").first.is_visible()
-        bloc.locator("summary").click()
-        assert bloc.get_attribute("open") is not None
-        assert bloc.locator("ul.cote li").first.is_visible()
-        assert bloc.locator("summary").bounding_box()["height"] >= 44
-        sans_debordement(page)
-        bloc.locator("summary").click()
-        assert bloc.get_attribute("open") is None
-        # on en remet une : 5 photos, la liste est ouverte au départ
-        assert page.evaluate(marque, ["effacer", ids[0]]) == 200
-        page.reload()
-        page.get_by_role("button", name="Afficher 5 photos mises de côté").click()
-        bloc = page.locator("details[data-repliable]", has=page.locator("summary", has_text="Photos mises de côté"))
-        bloc.wait_for()
-        assert int(bloc.locator("summary span[aria-label]").first.inner_text()) == 5
-        assert bloc.get_attribute("open") is not None
-    finally:                                                        # les écrans partagent le même serveur : on remet tout
-        for i in ids:
-            page.evaluate(marque, ["effacer", i])
