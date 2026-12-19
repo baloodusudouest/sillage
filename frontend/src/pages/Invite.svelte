@@ -1,4 +1,5 @@
 <script>
+  import Repliable from '$lib/components/Repliable.svelte'
   // 0.5 : le chemin montré à un invité des chambres, ouvert par l'adresse à jeton que Home Assistant a demandée.
   // Ni mot de passe, ni corrections, ni lien vers Immich : la photo phare de chaque étape, et rien d'autre.
   // Deux invités : leur chemin commun (par décennie) ; sans photo ensemble, le chemin de chacun.
@@ -108,6 +109,7 @@
     <section class="aidez" aria-labelledby="aidez-titre">
       <h2 id="aidez-titre">Aidez-moi à dater</h2>
       <p>Ces photos attendent encore leur année. Si un souvenir vous revient, dites-le à Julien.</p>
+      <Repliable titre="Photos à dater" nombre={d.aidez.length}>
       <ul>
         {#each d.aidez as p (p.id)}
           <li class:signalee={avis[p.id]?.etat === 'signale'}>
@@ -118,6 +120,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     </section>
   {/if}
 {/snippet}
@@ -159,6 +162,7 @@
       <section class="neuf" aria-labelledby="titre-neuf">
         <h2 id="titre-neuf">Du nouveau depuis votre dernier séjour</h2>
         <p class="depuis">Photos arrivées depuis le {finDit(d.nouveautes.depuis)}.</p>
+        <Repliable class="border-0 bg-transparent" titre="Étapes nouvelles" nombre={d.nouveautes.etapes.length}>
         <ul>
           {#each d.nouveautes.etapes as e (e.cle)}
             <li><button type="button" onclick={() => allerA(e.cle)}>
@@ -167,6 +171,7 @@
             </button></li>
           {/each}
         </ul>
+        </Repliable>
         {#if d.nouveautes.autres_etapes}<p class="depuis">Et {d.nouveautes.autres_photos} photo{d.nouveautes.autres_photos > 1 ? 's' : ''} de plus dans le chemin.</p>{/if}
       </section>
     {/if}
@@ -347,7 +352,7 @@
   .aidez > p { margin: 0 0 1rem; max-width: 46ch; color: var(--muted-foreground); font-size: 0.92rem; }
   .aidez ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem 0.75rem; grid-template-columns: repeat(auto-fill, minmax(min(44vw, 11rem), 1fr)); }
   .aidez li { min-width: 0; }
-  .aidez li:has(form) { grid-column: 1 / -1; }   /* le formulaire ouvert prend toute la ligne (iPhone : deux colonnes) */
+  .aidez li:has(:global(form)) { grid-column: 1 / -1; }   /* le formulaire ouvert prend toute la ligne (iPhone : deux colonnes) */
   .aidez .vignette { display: block; width: 100%; padding: 0; border: 0; background: var(--secondary); border-radius: 0.6rem; overflow: hidden; cursor: zoom-in; }
   .aidez .vignette img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
   .aidez li.signalee .vignette { outline: 2px solid color-mix(in srgb, var(--app) 70%, transparent); outline-offset: 2px; }

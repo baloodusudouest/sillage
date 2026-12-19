@@ -1,4 +1,5 @@
 <script>
+  import Repliable from '$lib/components/Repliable.svelte'
   // « Réglages » : ce qui n'est pas un service. Toujours en bas : la version et la déconnexion.
   // 0.16 : les réglages d'usage quittent la stack pour cet écran (repris une fois des anciennes variables),
   // et « Restaurer les réglages » relit une sauvegarde gardée par l'Anneau.
@@ -193,7 +194,8 @@
 <section class="mt-4 rounded-2xl border bg-card p-5" aria-labelledby="titre-hotes">
   <h2 id="titre-hotes" class="text-lg font-semibold">Hôtes de la maison</h2>
   <p class="mt-1 text-sm text-muted-foreground">Quand une chambre reçoit plusieurs invités, leur frise montre les moments où ils sont ensemble, et pour chacun ses photos seul ou avec les hôtes. Une photo où il y a quelqu'un d'autre n'y entre pas.</p>
-  <ul class="mt-3 flex flex-wrap gap-2" aria-label="Hôtes choisis">
+  <Repliable class="mt-3" titre="Hôtes choisis" nombre={hotes.length}>
+  <ul class="flex flex-wrap gap-2 p-2" aria-label="Hôtes choisis">
     {#each hotes as h (h.id)}
       <li class="flex items-center gap-1 rounded-full border bg-secondary py-1 pr-1 pl-3 text-sm">
         {h.nom}
@@ -204,6 +206,7 @@
       <li class="text-sm text-muted-foreground">Aucun hôte : chaque invité ne garde que ses photos seul.</li>
     {/each}
   </ul>
+  </Repliable>
   <div class="mt-3 flex flex-wrap items-center gap-2">
     <label for="hote" class="sr-only">Ajouter un hôte</label>
     <select id="hote" bind:value={choisi} class="h-10 min-w-0 flex-1 rounded-lg border bg-background px-3 text-sm sm:max-w-xs">
@@ -229,7 +232,8 @@
   </div>
   {#if apercu}
     {#if apercu.differences.length}
-      <ul class="mt-3 grid gap-2" aria-label="Différences avec la sauvegarde">
+      <Repliable class="mt-3" titre="Différences avec la sauvegarde" nombre={apercu.differences.length}>
+      <ul class="grid gap-2 p-2" aria-label="Différences avec la sauvegarde">
         {#each apercu.differences as d (d.cle)}
           <li class="rounded-lg border bg-background p-3 text-sm">
             <p class="font-medium">{NOMS[d.cle] || d.cle}</p>
@@ -237,6 +241,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
       <div class="mt-3 flex flex-wrap items-center gap-2">
         {#if !confirmer}
           <Button onclick={() => (confirmer = true)}>Restaurer ces réglages</Button>

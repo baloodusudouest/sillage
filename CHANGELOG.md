@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 0.30.0 — 19 décembre 2026 (listes repliables)
+Demande de Julien du 19/12/2026 : toute liste vit dans un bloc qu'on peut replier, pour moins faire défiler. Ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état. Socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel, plus un `svelte-ignore state_referenced_locally` : l'état de départ est voulu).
+Listes passées dans `Repliable` (écran › liste) :
+- Sillages › « Quoi de neuf » (le bouton « J'ai vu » est dans l'en-tête, il ne replie pas).
+- Chemin › « Photos mises de côté » (Tes corrections).
+- Invité › « Photos à dater » (Aidez-moi à dater) et « Étapes nouvelles » (Du nouveau depuis votre dernier séjour).
+- Réglages › « Hôtes choisis » et « Différences avec la sauvegarde ».
+- Correctif de style lié : `.aidez li:has(:global(form))` (le formulaire de signalement vient d'un composant ; sans cela Svelte signalait un sélecteur inutilisé).
+Laissées telles quelles : navigation et onglets, liste des personnes (Sillages, liste principale de l'écran), le chemin lui-même (frise d'étapes, Chemin et Invité : tout le contenu de l'écran), le panneau de l'arbre 3D (liste de recherche en surimpression), boutons de choix (« Montrer le chemin de », chambres, onglets), photos d'une étape ou d'un album (visionneuse), `<select>`.
+Tests : `test_liste_de_plus_de_5_elements_repliee_puis_ouverte_au_clic_0300` (Chemin › Photos mises de côté : 6 photos repliées, ouvertes au clic ; 5 photos ouvertes ; PC et iPhone). **Jamais essayé sur la vraie installation** (affichage sur PC et iPhone réels).
+
 ## 0.29.1 — 18 décembre 2026 (prêt pour Immich 4)
 - **Prêt pour Immich 4 : recherches par curseur ; marche aussi avec Immich 3.4.** Les recherches de photos (`POST /search/metadata`) passent à la forme structurée d'Immich (`filter` + `cursor`, lue par `nextCursor`), la seule qui reste d'avenir. Plus aucun champ à plat déconseillé (`page`, `personIds`, `takenAfter`…). Rien ne change à l'écran.
 - `app/immich.py` : une seule recherche commune `_chercher` pour `photos_ensemble` (`personIds: {all: […]}`, même intersection qu'avant), `photos_entre` (`takenAt` gte/lte, bornes comprises comme avant), `ids_du_tag` (`tagIds: {any: […]}`). La corbeille est écartée explicitement (`trashedAt: {eq: null}`). Toujours en lecture seule (garde `LECTURES_EN_POST` inchangée). `sonde/sonde.py` : même passage.

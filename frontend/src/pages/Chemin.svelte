@@ -1,4 +1,5 @@
 <script>
+  import Repliable from '$lib/components/Repliable.svelte'
   // Le chemin d'une personne : un chapitre par décennie d'âge, les étapes posées le long du trait.
   // Sur PC les étapes alternent de part et d'autre du trait ; sur iPhone elles sont d'un seul côté.
   import { onMount, tick } from 'svelte'
@@ -216,6 +217,7 @@
       {/if}
     </div>
     {#if deCote && chemin.de_cote.length}
+      <Repliable class="mt-3" titre="Photos mises de côté" nombre={chemin.de_cote.length}>
       <ul class="cote" aria-label="Photos mises de côté">
         {#each chemin.de_cote as p (p.id)}
           <li>
@@ -225,6 +227,7 @@
           </li>
         {/each}
       </ul>
+      </Repliable>
     {/if}
     <p class="mt-3 text-muted-foreground">Ces corrections sont gardées dans Sillage. Rien n'est changé dans Immich.</p>
   </section>
