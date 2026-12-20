@@ -3,12 +3,11 @@
 @import "shadcn-svelte/tailwind.css";
 
 /* ─────────────────────────────────────────────────────────────────────────────
-   Thème du socle : minimalisme chaleureux (neutres teintés, ceux de carnet), sombre par défaut,
-   clair si l'appareil le demande.
-   UNE SEULE LIGNE À CHANGER PAR APPLI : la couleur --app (sombre et clair).
+   Thème du socle : minimalisme chaleureux (neutres teintés, ceux de carnet), toujours sombre.
+   UNE SEULE LIGNE À CHANGER PAR APPLI : la couleur --app (et --app-contraste, le texte posé dessus).
+   Couleurs déjà prises : docs/format.md, § 1.
    ───────────────────────────────────────────────────────────────────────────── */
 
-/* « dark: » s'applique partout sauf quand l'appareil demande le clair */
 /* Toujours sombre : « dark: » s'applique partout (comme l'Anneau) */
 @custom-variant dark {
   @media all {
@@ -18,9 +17,16 @@
 
 :root {
   color-scheme: dark;
-  --plume: "Tangerine", "Snell Roundhand", cursive;   /* les noms des évènements, à la plume comme sur l'Anneau */
+  /* Couleur de l'appli et ses deux dérivées (socle 0.17.0, contrastes WCAG mesurés sur la carte #1f1c19) :
+     --app           la couleur elle-même : fonds pleins, pourtour des boutons (≥ 3:1 sur la carte).
+     --app-texte     la variante pour du TEXTE, un compteur ou l'anneau de focus : ≥ 4,5:1 sur la carte.
+     --app-contraste le texte posé SUR --app : ≥ 4,5:1 sur --app.
+     Méthode du socle : on garde la teinte (300) et la saturation de --app ; --app (lavande #a98fd8, L 0.70) est déjà clair
+     (L ≥ 0.6) : --app-texte est la même couleur (6,1:1 sur la carte) et --app-contraste prend L = 0.2 (6,6:1 sur --app). */
   --app: #a98fd8;                         /* lavande crépuscule (0.10.1 ; miel doré avant) */
-  --app-contraste: #1b1230;               /* texte posé sur la lavande */
+  --app-texte: #a98fd8;                   /* la même, pour le texte et le focus (6,1:1 sur la carte) */
+  --app-contraste: oklch(0.2 0.03 300);   /* texte posé sur la lavande (6,6:1) */
+  --plume: "Tangerine", "Snell Roundhand", cursive;   /* les noms des évènements, à la plume comme sur l'Anneau */
 
   --radius: 0.75rem;
   --background: #151311;
@@ -40,11 +46,32 @@
   --destructive: oklch(0.72 0.18 22);
   --border: oklch(1 0 0 / 0.1);
   --input: oklch(1 0 0 / 0.16);
-  --ring: var(--app);
-  --valide: oklch(0.78 0.14 155);
+  --ring: var(--app-texte);
+  --valide: oklch(0.78 0.14 155);              /* famille Valider : vert (format.md § 12) */
+  --valide-foreground: oklch(0.2 0.04 155);
+  --relancer: oklch(0.8 0.15 65);              /* famille Relancer : orange (réservé : alertes et relances) */
+  --relancer-foreground: oklch(0.2 0.04 65);
   --chart-1: var(--app);
 }
 
+
+/* Échelle commune (socle 0.13.0, audit du 12/12/2026) : on ne choisit plus une taille de texte au jugé.
+   Huit tailles nommées, utilisables en classe (text-petit, text-secondaire…) ou en CSS (var(--text-petit)).
+   Un écran en montre trois ou quatre au plus. Les champs gardent 16 px sur téléphone (Safari ne zoome pas).
+   Espaces : multiples de 4 px seulement — en classe (p-3, gap-4…) ou en CSS calc(var(--spacing) * n). */
+@theme {
+  /* Bascule rail / barre du bas : 900 px (format.md § 1) */
+  --breakpoint-md: 56.25rem;
+
+  --text-mini: 0.625rem;        /* 10 px : compteur dans une pastille */
+  --text-petit: 0.75rem;        /* 12 px : étiquettes, mentions */
+  --text-secondaire: 0.875rem;  /* 14 px : précisions, texte secondaire */
+  --text-courant: 0.9375rem;    /* 15 px : le texte du corps */
+  --text-intertitre: 1.125rem;  /* 18 px : titre de bloc */
+  --text-grand: 1.5rem;         /* 24 px : chiffre de tuile */
+  --text-titre: 2rem;           /* 32 px : titre d'écran (.titre) */
+  --text-affiche: 2.5rem;       /* 40 px : un seul grand nombre par écran */
+}
 
 @theme inline {
   --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -72,7 +99,11 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-app-texte: var(--app-texte);
   --color-valide: var(--valide);
+  --color-valide-foreground: var(--valide-foreground);
+  --color-relancer: var(--relancer);
+  --color-relancer-foreground: var(--relancer-foreground);
   --color-chart-1: var(--chart-1);
 }
 
@@ -83,7 +114,7 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: var(--text-courant);
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     font-feature-settings: "cv11", "ss01";
@@ -104,13 +135,25 @@
 
 @layer components {
   /* Titre d'écran : grand, fin, serré. C'est la signature typographique du socle. */
-  .titre { font-size: 2rem; line-height: 1.1; font-weight: 300; letter-spacing: -0.035em; }
-  .etiquette { font-size: 0.72rem; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted-foreground); }
+  .titre { font-size: var(--text-titre); line-height: 1.1; font-weight: 300; letter-spacing: -0.035em; }
+  .etiquette { font-size: var(--text-petit); letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted-foreground); }
   .chiffre { font-weight: 300; letter-spacing: -0.04em; line-height: 1; font-variant-numeric: tabular-nums; }
+  /* Attente (socle 0.13.0) : bloc gris qui respire pendant la lecture ; immobile si l'appareil réduit les animations */
+  .attente { display: block; background: var(--muted); animation: attente 1.4s ease-in-out infinite; }
 }
 
+@keyframes attente { 50% { opacity: 0.45; } }
+
+/* Hauteur de bouton commune (0.17.0, format.md § 12) : 44 px sur écran tactile et iPhone, 40 px sur PC à la souris */
+:root { --hauteur-bouton: 2.75rem; }
+@media (min-width: 56.25rem) and (hover: hover) { :root { --hauteur-bouton: 2.5rem; } }
+
+/* ─────────────────────────────────────────────────────────────────────────────
+   Propre à Sillage (0.31 : tailles de l'échelle commune, couleurs du texte en --app-texte)
+   ───────────────────────────────────────────────────────────────────────────── */
+
 /* Un nom d'évènement : à la plume, couleur de l'appli. La plume est petite pour sa taille : on la grossit. */
-.plume { font-family: var(--plume); font-weight: 700; color: var(--app); line-height: 1.05; letter-spacing: 0.01em; }
+.plume { font-family: var(--plume); font-weight: 700; color: var(--app-texte); line-height: 1.05; letter-spacing: 0.01em; }
 
 /* 0.12.2 : toutes les croix de fermeture (étape, photo, album, photo d'invité) au même endroit, avec le même dessin :
    le coin haut droit de l'écran, sous la barre d'état de l'iPhone. */
@@ -124,5 +167,6 @@
 /* Le bouton qui fait face à la croix (« Voir tout l'album », « Voir l'album »), à la même hauteur, côté gauche */
 .face-croix {
   position: fixed; z-index: 70; top: calc(0.75rem + env(safe-area-inset-top, 0px)); left: max(0.75rem, env(safe-area-inset-left, 0px));
-  min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--app); background: rgb(0 0 0 / 0.6); color: #fff; font: inherit; font-size: 0.9rem; cursor: pointer;
+  min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--app); background: rgb(0 0 0 / 0.6); color: #fff;
+  font: inherit; font-size: var(--text-secondaire); cursor: pointer;
 }

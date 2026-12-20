@@ -22,8 +22,9 @@ MDP = "essai-essai-essai"
 def monde(tmp_path):
     faux = FauxImmich()
     main.ETAT.clear()
+    main.SERVICES._dernier.clear()            # le dernier essai d'une fiche ne passe pas d'un test à l'autre
     main.ETAT.update(cfg=Config(password=MDP, immich_url="http://immich", immich_cle="cle", data=tmp_path,
-                                static=tmp_path / "static", attente_connexion=False),
+                                static=tmp_path / "static", attente_connexion=False, synchrone=True),
                      immich=Immich("http://immich", "cle", transport=faux.transport()),
                      # 0.16 : un faux Chambre noire qui n'a rien réglé (aucune demande ne sort vers le réseau)
                      chambre_noire_transport=httpx.MockTransport(lambda d: httpx.Response(200, json={"regle": False})))
@@ -50,7 +51,7 @@ def op(jeton, nom):
 def test_rien_sans_mot_de_passe(monde):
     client, faux = monde
     assert client.get("/health").json()["ok"] is True
-    for adresse in ("/api/personnes", f"/api/chemin/{CAMILLE}", f"/api/portrait/{CAMILLE}", f"/api/vignette/{ident('plage')}", "/api/services"):
+    for adresse in ("/api/personnes", f"/api/chemin/{CAMILLE}", f"/api/portrait/{CAMILLE}", f"/api/vignette/{ident('plage')}", "/api/maison/services", "/api/reglages", "/api/etat", "/api/journal"):
         assert client.get(adresse).status_code == 401
     assert client.post("/api/connexion", json={"mot_de_passe": "mauvais-mot-de-passe"}).status_code == 401
     assert faux.demandes == []
@@ -122,7 +123,7 @@ def test_le_chemin_est_garde_en_memoire(monde, c):
 
 def test_aucune_ecriture_ne_part_vers_immich(monde, c):
     _, faux = monde
-    c.get("/api/personnes"); c.get(f"/api/chemin/{CAMILLE}"); c.get(f"/api/chemin/{HUGO}"); c.get("/api/services")
+    c.get("/api/personnes"); c.get(f"/api/chemin/{CAMILLE}"); c.get(f"/api/chemin/{HUGO}"); c.get("/api/maison/services")
     c.get(f"/api/portrait/{CAMILLE}"); c.get(f"/api/vignette/{ident('plage')}")
     assert faux.demandes
     assert {(m, ch) for m, ch in faux.demandes if m != "GET"} <= {("POST", "/search/metadata")}
@@ -139,11 +140,12 @@ def test_immich_qui_refuse_ou_se_tait(monde, c):
     faux.refuse = 401
     r = c.get("/api/personnes")
     assert r.status_code == 502 and "clé" in r.json()["detail"]
-    s = c.get("/api/services").json()["immich"]
-    assert s["repond"] is False and s["erreur"]
+    fiche = c.post("/api/maison/services/immich/verifier").json()
+    assert fiche["etat"] == "ne_repond_pas" and fiche["detail"]
     faux.refuse = 0
-    s = c.get("/api/services").json()["immich"]
-    assert (s["repond"], s["version"], s["personnes"]) == (True, "3.4.1", 2)
+    main.SERVICES._dernier.clear()                    # passer la limite des 30 s
+    fiche = c.post("/api/maison/services/immich/verifier").json()
+    assert fiche["etat"] == "repond" and "3.4.1" in fiche["detail"]
 
 
 def marque(c, **corps):
@@ -269,7 +271,7 @@ def test_les_personnes_viennent_de_carnet(c):
     assert r["par_carnet"] is True and r["carnet"] == {"regle": True, "erreur": "", "fiches": 3}
     assert c.get(f"/api/chemin/{CAMILLE}").json()["personne"]["nom"] == "Camille R."
     assert c.get(f"/api/chemin/{CACHEE}").status_code == 200                          # masquée dans Immich, mais liée par carnet
-    assert c.get("/api/services").json()["carnet"]["fiches"] == 3
+    assert main.ETAT["carnet"]["fiches"] == 3
 
 
 def test_carnet_muet_ou_ferme_immich_en_secours(c):
@@ -360,7 +362,7 @@ def test_deux_invites_une_frise_en_couleurs(monde, c):
     assert len({e["cle"] for ch in f["chapitres"] for e in ch["etapes"]}) == f["etapes"]
     # Les hôtes se règlent dans Sillage ; la photo avec l'hôte entre dans la frise de Camille
     assert c.put("/api/reglages", json={"hotes": ["pas-une-personne"]}).status_code == 422
-    assert c.put("/api/reglages", json={"hotes": [HOTE]}).json()["hotes"] == [{"id": HOTE, "nom": "Alex DUPRÉ"}]
+    assert c.put("/api/reglages", json={"hotes": [HOTE]}).json()["reglages"]["hotes"] == [{"id": HOTE, "nom": "Alex DUPRÉ"}]
     r = client.get(f"/api/invite/{jeton}").json()
     vus = {(e["nom"], e["qui"]) for ch in r["commun"]["chapitres"] for e in ch["etapes"]}
     assert ("Café du port", 0) in vus and not any(n == "Fête du village" for n, _ in vus)
@@ -471,7 +473,7 @@ def test_vignettes_gardees_sur_disque(monde, c, tmp_path):
     assert c.get(f"/api/vignette/{p}").content == c.get(f"/api/vignette/{p}").content and lectures() == 1
     assert c.get(f"/api/vignette/{p}?grande=true").status_code == 200 and lectures() == 2     # autre taille, autre fichier
     assert len(list((tmp_path / "vignettes").iterdir())) == 2
-    assert c.get("/api/services").json()["cache"]["fichiers"] == 2
+    assert main.ETAT["cache"].place()["fichiers"] == 2
     # La limite est tenue : au-delà, les moins récemment servies partent
     from app.cache import Cache
     petit = Cache(tmp_path / "petit", 1)
@@ -623,7 +625,7 @@ def test_scans_estimes_dits_vers(monde, c):
     assert r["ecartees"]["scans_non_dates"] == 1                                    # le scan qui attend sa date : hors du chemin
     assert r["photos"] == 6 + 3 + 1                                                 # les scans estimés comptent, pas celui en attente
     assert ident("scan4") not in {p["id"] for e in etapes(r) for p in e["photos"]}
-    m = c.get("/api/services").json()["millesime"]
+    m = main.ETAT["reperes_etat"]
     assert (m["lu"], m["estimees"], m["non_datees"], m["erreur"]) == (True, 3, 1, "")
     # aucune écriture : les tags ne sont que lus
     assert {(m, ch) for m, ch in faux.demandes if m != "GET"} <= {("POST", "/search/metadata")}
@@ -641,7 +643,7 @@ def test_tag_non_datee_introuvable_ou_tags_refuses(monde, c):
     _, faux = monde
     avec_tags(faux, non_datee="Lots/Autre nom")
     c.get(f"/api/chemin/{CAMILLE}")
-    assert "introuvable" in c.get("/api/services").json()["millesime"]["erreur"]
+    assert "introuvable" in main.ETAT["reperes_etat"]["erreur"]
     faux.tags = {}
     vrai = faux.repondre
     faux.repondre = lambda d: httpx.Response(403, json={}) if d.url.path == "/api/tags" else vrai(d)
@@ -649,7 +651,7 @@ def test_tag_non_datee_introuvable_ou_tags_refuses(monde, c):
     main.ETAT["reperes"] = None
     r = c.get(f"/api/chemin/{CAMILLE}")
     assert r.status_code == 200 and not [e for e in etapes(r.json()) if e["vers"] is not None]   # le chemin se fait sans eux
-    m = c.get("/api/services").json()["millesime"]
+    m = main.ETAT["reperes_etat"]
     assert m["lu"] is False and "droit" in m["erreur"]
 
 
@@ -760,6 +762,7 @@ def demarrer(tmp_path, faux=None):
     """Un Sillage neuf sur le dossier `tmp_path` (le cycle de démarrage lit reglages.json, ou reprend les variables)."""
     faux = faux or FauxImmich()
     main.ETAT.clear()
+    main.SERVICES._dernier.clear()            # le dernier essai d'une fiche ne passe pas d'un test à l'autre
     main.ETAT.update(cfg=Config(password=MDP, immich_url="http://immich", immich_cle="cle", data=tmp_path,
                                 static=tmp_path / "static", attente_connexion=False),
                      immich=Immich("http://immich", "cle", transport=faux.transport()),
@@ -775,18 +778,18 @@ def test_0_16_reglages_repris_une_fois_des_anciennes_variables(monkeypatch, tmp_
     monkeypatch.delenv("SILLAGE_TAG_ESTIMEE", raising=False)
     with demarrer(tmp_path) as c:
         assert c.post("/api/connexion", json={"mot_de_passe": MDP}).status_code == 200
-        r = c.get("/api/reglages").json()
+        r = c.get("/api/reglages").json()["reglages"]
         assert r == {"mots": ["kermesse", "mariage"], "dossiers_muets": ["Fourre-tout", "Divers"], "cache_mo": 50,
                      "tag_estimee": "Date estimée", "tag_non_datee": "Lots/Non datée", "hotes": []}
         assert sorted(main.ETAT["reglages"].repris) == ["cache_mo", "dossiers_muets", "mots", "tag_non_datee"]
         assert main.ETAT["cache"].limite == 50 * 1024 * 1024
-        assert c.put("/api/reglages", json={"cache_mo": 80}).json()["cache_mo"] == 80
+        assert c.put("/api/reglages", json={"cache_mo": 80}).json()["reglages"]["cache_mo"] == 80
     # Second démarrage : les variables (même changées) ne sont plus lues ; Réglages fait foi
     monkeypatch.setenv("SILLAGE_MOTS", "autre")
     monkeypatch.setenv("SILLAGE_CACHE_MO", "10")
     with demarrer(tmp_path) as c:
         c.post("/api/connexion", json={"mot_de_passe": MDP})
-        r = c.get("/api/reglages").json()
+        r = c.get("/api/reglages").json()["reglages"]
         assert r["mots"] == ["kermesse", "mariage"] and r["cache_mo"] == 80 and main.ETAT["reglages"].repris == []
 
 
@@ -797,11 +800,11 @@ def test_0_16_regler_sans_redemarrer(monde, c):
     r = c.get(f"/api/chemin/{CAMILLE}").json()
     assert next(e for e in etapes(r) if e["nom"] == "Baptême de Camille")["temps_fort"]
     # Les mots des temps forts changent tout de suite
-    assert c.put("/api/reglages", json={"mots": "anniversaire, kermesse"}).json()["mots"] == ["anniversaire", "kermesse"]
+    assert c.put("/api/reglages", json={"mots": "anniversaire, kermesse"}).json()["reglages"]["mots"] == ["anniversaire", "kermesse"]
     r = c.get(f"/api/chemin/{CAMILLE}").json()
     assert not next(e for e in etapes(r) if e["nom"] == "Baptême de Camille")["temps_fort"]
     # La place des vignettes : 0 coupe le cache
-    assert c.put("/api/reglages", json={"cache_mo": 0}).json()["cache_mo"] == 0
+    assert c.put("/api/reglages", json={"cache_mo": 0}).json()["reglages"]["cache_mo"] == 0
     assert main.ETAT["cache"].limite == 0
     # Le tag des non datées, changé dans Réglages, est relu au prochain chemin
     assert c.get(f"/api/chemin/{CAMILLE}").json()["ecartees"]["scans_non_dates"] == 0
@@ -817,6 +820,8 @@ def test_0_16_mauvais_type_400(c):
         r = c.put("/api/reglages", json=corps)
         assert r.status_code == 400 and r.json()["detail"], corps
     assert c.get("/api/reglages").json() == avant                     # rien n'a changé, même en partie
+    r = c.put("/api/reglages", json={"cache_mo": "beaucoup"})
+    assert r.json()["champ"] == "cache_mo"                            # la valeur refusée dit son champ (l'écran la montre dessous)
     assert c.put("/api/reglages", json={"inconnue": 1}).json() == avant
 
 
@@ -837,17 +842,17 @@ def test_0_16_tag_des_non_datees_demande_a_chambre_noire(monde, c):
     main.ETAT["reperes"] = None
     assert c.get(f"/api/chemin/{CAMILLE}").json()["ecartees"]["scans_non_dates"] == 1
     assert vues == [("/externe/noms", "Bearer jeton-commun")]
-    m = c.get("/api/services").json()["millesime"]
+    m = main.ETAT["reperes_etat"]
     assert (m["source"], m["tag_non_datee"], m["erreur"]) == ("chambre-noire", "Lots/Non datée", "")
     # Chambre noire refuse ou se tait : pas de tag non daté, la raison est dite
     main.ETAT["chambre_noire_transport"] = httpx.MockTransport(lambda d: httpx.Response(401, json={}))
     main.ETAT["reperes"] = None
     assert c.get(f"/api/chemin/{CAMILLE}").json()["ecartees"]["scans_non_dates"] == 0
-    assert "refuse" in c.get("/api/services").json()["millesime"]["chambre_noire"]
+    assert "refuse" in main.ETAT["reperes_etat"]["chambre_noire"]
     # Réglé dans Réglages : Réglages passe devant Chambre noire
     c.put("/api/reglages", json={"tag_non_datee": "Lots/Non datée"})
     assert c.get(f"/api/chemin/{CAMILLE}").json()["ecartees"]["scans_non_dates"] == 1
-    assert c.get("/api/services").json()["millesime"]["source"] == "reglages"
+    assert main.ETAT["reperes_etat"]["source"] == "reglages"
 
 
 def test_0_16_externe_sauvegarde(monde, monkeypatch):
@@ -906,8 +911,10 @@ def test_0_16_restaurer(monde, c):
         "cache_mo": (500, 200), "mots": (list(calcul.MOTS), ["kermesse"]), "hotes": ([], [{"id": HOTE, "nom": "Alex DUPRÉ"}])}
     assert c.get("/api/restaurer?le=2026-11-14").json()["differences"] == []
     r = c.post("/api/restaurer", json={"le": "2026-11-15"}).json()
-    assert r["mots"] == ["kermesse"] and r["cache_mo"] == 200 and r["hotes"] == [{"id": HOTE, "nom": "Alex DUPRÉ"}]
-    assert "inconnue" not in r and "jeton" not in r
+    assert sorted(r["appliques"]) == ["cache_mo", "hotes", "mots"] and r["ignores"] == []
+    v = r["reglages"]
+    assert v["mots"] == ["kermesse"] and v["cache_mo"] == 200 and v["hotes"] == [{"id": HOTE, "nom": "Alex DUPRÉ"}]
+    assert "inconnue" not in v and "jeton" not in v
     assert main.ETAT["cache"].limite == 200 * 1024 * 1024
     assert c.get("/api/restaurer?le=2026-11-15").json()["differences"] == []
     # Erreurs claires, jamais une page cassée

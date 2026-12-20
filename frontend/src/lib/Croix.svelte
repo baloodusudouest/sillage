@@ -1,8 +1,9 @@
 <script>
-  // 0.12.2 : la croix de fermeture commune (même place, même dessin partout) ; voir .croix dans app.css
+  // 0.12.2 : la croix de fermeture commune (même place, même dessin partout) ; voir .croix dans app.css.
+  // 0.31 : c'est un Button du socle (variante « outline », taille « icon ») ; la place et le fond sombre viennent de .croix.
+  import X from '@lucide/svelte/icons/x'
+  import { Button } from '$lib/components/ui/button/index.js'
   let { label, onclick } = $props()
 </script>
 
-<button type="button" class="croix" aria-label={label} {onclick}>
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
-</button>
+<Button variant="outline" size="icon" class="croix" aria-label={label} {onclick}><X aria-hidden="true" /></Button>

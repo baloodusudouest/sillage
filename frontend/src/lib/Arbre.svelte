@@ -421,7 +421,7 @@
   .outils { display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .bascule, .legende { display: flex; gap: 0.25rem; padding: 0.25rem; }
   .vues button, .bascule button, .legende button { min-height: 2.5rem; padding: 0 0.8rem; border-radius: 0.75rem; border: 0; background: transparent;
-                                     color: var(--foreground); font: inherit; font-size: 0.88rem; cursor: pointer; white-space: nowrap; }
+                                     color: var(--foreground); font: inherit; font-size: var(--text-secondaire); cursor: pointer; white-space: nowrap; }
   .vues button[aria-pressed='true'], .bascule button[aria-pressed='true'], .legende button[aria-pressed='true'] { background: var(--app); color: var(--app-contraste); font-weight: 600; }
   .legende { position: absolute; z-index: 61; right: max(0.75rem, env(safe-area-inset-right, 0px)); bottom: calc(0.75rem + env(safe-area-inset-bottom, 0px));
              list-style: none; margin: 0; flex-wrap: wrap; max-width: calc(100vw - 1.5rem); }
@@ -435,37 +435,37 @@
   .resultat button { min-height: 2.75rem; padding: 0 1.1rem; white-space: nowrap; border: 0; border-radius: 999px; background: none; color: inherit; font: inherit; cursor: pointer; }
   .resultat button:first-of-type { background: var(--app); color: var(--app-contraste); font-weight: 600; }
   .fermer { position: absolute; top: 0.4rem; right: 0.5rem; width: 2.75rem; height: 2.75rem; border: 0; background: none;
-            color: var(--muted-foreground); font-size: 1.4rem; cursor: pointer; }
-  .lien { margin: 0; padding-right: 2.5rem; font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--app); }
-  .nom-carte { margin: 0.2rem 0 0.15rem; padding-right: 2rem; font-size: 1.3rem; font-weight: 600; overflow-wrap: anywhere; }
+            color: var(--muted-foreground); font-size: var(--text-intertitre); cursor: pointer; }
+  .lien { margin: 0; padding-right: 2.5rem; font-size: var(--text-petit); letter-spacing: 0.06em; text-transform: uppercase; color: var(--app); }
+  .nom-carte { margin: 0.2rem 0 0.15rem; padding-right: 2rem; font-size: var(--text-intertitre); font-weight: 600; overflow-wrap: anywhere; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.9rem; }
   .plein, .contour { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 1rem;
-                     border-radius: 0.75rem; font: inherit; font-size: 0.92rem; text-decoration: none; cursor: pointer; }
+                     border-radius: 0.75rem; font: inherit; font-size: var(--text-secondaire); text-decoration: none; cursor: pointer; }
   .plein { background: var(--app); color: var(--app-contraste); border: 1px solid var(--app); font-weight: 600; }
   .plein:disabled { opacity: 0.6; }
   .contour { background: transparent; color: var(--foreground); border: 1px solid rgb(201 209 220 / 0.25); }
   .contour:hover { border-color: var(--app); }
   .discret { color: var(--muted-foreground); }
-  .petit { font-size: 0.82rem; margin: 0.6rem 0 0; }
+  .petit { font-size: var(--text-secondaire); margin: 0.6rem 0 0; }
   .merci { margin: 0.8rem 0 0; color: var(--app); }
-  .erreur { margin: 0; color: #f19a9a; font-size: 0.88rem; }
+  .erreur { margin: 0; color: #f19a9a; font-size: var(--text-secondaire); }
   .formulaire { display: grid; gap: 0.6rem; margin-top: 0.8rem; }
-  .formulaire label { display: grid; gap: 0.25rem; font-size: 0.88rem; }
+  .formulaire label { display: grid; gap: 0.25rem; font-size: var(--text-secondaire); }
   .formulaire input, .formulaire select, .formulaire textarea { font: inherit; font-size: 16px; color: var(--foreground); background: rgb(0 0 0 / 0.35);
              border: 1px solid rgb(201 209 220 / 0.2); border-radius: 0.6rem; padding: 0.55rem 0.7rem; min-height: 2.75rem; width: 100%; }
   .panneau { position: absolute; z-index: 63; left: max(0.75rem, env(safe-area-inset-left, 0px)); top: calc(8.5rem + env(safe-area-inset-top, 0px));
              bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); width: min(19rem, calc(100vw - 1.5rem)); display: grid;
              grid-template-rows: auto auto 1fr; gap: 0.5rem; padding: 0.6rem; }
-  .petit-titre { margin: 0.1rem 0.3rem 0; font-size: 0.85rem; }
+  .petit-titre { margin: 0.1rem 0.3rem 0; font-size: var(--text-secondaire); }
   .panneau input { font: inherit; font-size: 16px; color: var(--foreground); background: rgb(0 0 0 / 0.35); border: 1px solid rgb(201 209 220 / 0.2);
                    border-radius: 0.6rem; padding: 0.5rem 0.7rem; min-height: 2.75rem; }
   .panneau ul { margin: 0; padding: 0; list-style: none; overflow-y: auto; }
   .panneau button { display: grid; width: 100%; text-align: left; gap: 0.05rem; padding: 0.45rem 0.6rem; min-height: 2.75rem; border: 0;
-                    border-radius: 0.6rem; background: transparent; color: var(--foreground); font: inherit; font-size: 0.9rem; cursor: pointer; }
-  .panneau button span:last-child { font-size: 0.78rem; }
+                    border-radius: 0.6rem; background: transparent; color: var(--foreground); font: inherit; font-size: var(--text-secondaire); cursor: pointer; }
+  .panneau button span:last-child { font-size: var(--text-petit); }
   .panneau button:hover, .panneau button[aria-current='true'] { background: rgb(169 143 216 / 0.18); }
   .legende-traits { position: absolute; z-index: 60; left: max(0.75rem, env(safe-area-inset-left, 0px)); bottom: calc(0.6rem + env(safe-area-inset-bottom, 0px));
-                    margin: 0; display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.72rem; color: var(--muted-foreground); pointer-events: none; }
+                    margin: 0; display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: var(--text-petit); color: var(--muted-foreground); pointer-events: none; }
   .legende-traits span { display: inline-flex; align-items: center; gap: 0.35rem; }
   .legende-traits i { display: inline-block; width: 1.1rem; border-top: 2px solid var(--app); }
   .legende-traits i.c { border-color: #c9d1dc; }
@@ -473,6 +473,6 @@
   @media (max-width: 640px) {
     .carte { bottom: auto; top: calc(11.5rem + env(safe-area-inset-top, 0px)); max-height: calc(100dvh - 15rem); }
     .panneau { top: calc(11.5rem + env(safe-area-inset-top, 0px)); }
-    .vues button { padding: 0 0.6rem; font-size: 0.82rem; }
+    .vues button { padding: 0 0.6rem; font-size: var(--text-secondaire); }
   }
 </style>

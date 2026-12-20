@@ -126,7 +126,8 @@ def faux_carnet():
         if d.url.path == "/sillage/propositions":
             return httpx.Response(200, json={"ok": True, "deja": False})
         if d.url.path == "/sillage/personnes":
-            return httpx.Response(200, json={"personnes": []})
+            return httpx.Response(200, json={"personnes": [{"immich_id": CAMILLE, "nom": "Camille ROUSSEL"},
+                                                           {"immich_id": HUGO, "nom": "Hugo MARCHAND"}]})
         return httpx.Response(404, json={})
     return httpx.MockTransport(repondre)
 
@@ -143,7 +144,8 @@ def main_() -> None:
     if not reglages.exists():
         reglages.write_text(json.dumps({"tag_non_datee": "Lots/Non datée"}))
     main.ETAT.update(cfg=cfg, immich=Immich("http://immich", "cle", transport=vie().transport()),
-                     lire_sauvegarde=faux_anneau, carnet_transport=faux_carnet())
+                     lire_sauvegarde=faux_anneau, carnet_transport=faux_carnet(),
+                     chambre_noire_transport=httpx.MockTransport(lambda d: httpx.Response(200, json={"regle": False})))   # Chambre noire de démonstration
     # 0.15 : l'adresse d'Immich pour le navigateur vient de l'annuaire de l'Anneau (faux, sans réseau)
     from app import maison
     main.ANNUAIRE = maison.Annuaire(url="http://anneau", jeton="j",

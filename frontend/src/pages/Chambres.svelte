@@ -5,6 +5,10 @@
   import BedDouble from '@lucide/svelte/icons/bed-double'
   import { api } from '$lib/api.js'
   import { periode } from '$lib/dates.js'
+  import { dateHeure } from '$lib/dates.ts'
+  import { Button } from '$lib/components/ui/button/index.js'
+  import Attente from '$lib/components/Attente.svelte'
+  import Vide from '$lib/components/Vide.svelte'
   import Invite from './Invite.svelte'
 
   let { ondeconnecte } = $props()
@@ -13,12 +17,7 @@
   let rang = $state(0)
   let heureNuit = $state(2)
   // 0.13 : la frise est préparée d'avance ; on dit quand
-  const prete = (iso) => {
-    if (!iso) return 'Frise en préparation…'
-    const d = new Date(iso)
-    const jour = d.toDateString() === new Date().toDateString() ? "aujourd'hui" : 'le ' + d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })
-    return `Frise préparée ${jour} à ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · refaite chaque nuit à ${heureNuit} h avec les nouvelles photos`
-  }
+  const prete = (iso) => (iso ? `Frise préparée le ${dateHeure(iso)} · refaite chaque nuit à ${heureNuit} h avec les nouvelles photos` : 'Frise en préparation…')
   const vue = $derived(liste?.[Math.min(rang, liste.length - 1)] || null)
   const nomChambre = (c) => 'Chambre ' + c.charAt(0).toUpperCase() + c.slice(1)
   const et = (noms) => (noms.length < 2 ? noms.join('') : noms.slice(0, -1).join(', ') + ' et ' + noms.at(-1))
@@ -31,48 +30,35 @@
 </script>
 
 <header class="mb-5">
-  <p class="etiquette">Sillage</p>
   <h1 class="titre">Chambres</h1>
 </header>
 
 {#if erreur}
-  <p class="text-sm text-destructive" role="alert">{erreur}</p>
+  <p class="text-secondaire text-destructive" role="alert">{erreur}</p>
 {:else if !liste}
-  <p class="text-sm text-muted-foreground" role="status">Lecture…</p>
+  <Attente nombre={2} libelle="Lecture des chambres…" />
 {:else if !liste.length}
-  <div class="vide">
+  <Vide titre="Aucun invité programmé dans les chambres." texte="Registre annonce un séjour, Sillage prépare la page de la chambre : elle apparaîtra ici.">
     <BedDouble class="size-8 text-muted-foreground" aria-hidden="true" />
-    <p>Aucun invité programmé dans les chambres.</p>
-    <p class="text-sm text-muted-foreground">Home Assistant prépare la page d'une chambre dès qu'un séjour y est programmé ; elle apparaîtra ici.</p>
-  </div>
+  </Vide>
 {:else}
   {#if liste.length > 1}
-    <div class="choix" role="group" aria-label="Chambre">
+    <div class="mb-4 flex flex-wrap gap-2" role="group" aria-label="Chambre">
       {#each liste as c, i}
-        <button type="button" aria-pressed={i === rang} onclick={() => (rang = i)}>{nomChambre(c.chambre)}</button>
+        <Button variant={i === rang ? 'default' : 'outline'} aria-pressed={i === rang} onclick={() => (rang = i)}>{nomChambre(c.chambre)}</Button>
       {/each}
     </div>
   {/if}
-  <section class="fiche" aria-label={nomChambre(vue.chambre)}>
-    <h2 class="flex items-center gap-2 text-lg font-semibold"><BedDouble class="size-5 text-primary" aria-hidden="true" />{nomChambre(vue.chambre)}</h2>
-    <p class="mt-1 text-sm">{et(vue.noms)} · {quand(vue)}</p>
+  <section class="mb-5 rounded-2xl border bg-card px-5 py-4" aria-label={nomChambre(vue.chambre)}>
+    <h2 class="flex items-center gap-2 text-intertitre font-semibold"><BedDouble class="size-5 text-app-texte" aria-hidden="true" />{nomChambre(vue.chambre)}</h2>
+    <p class="mt-1 text-secondaire">{et(vue.noms)} · {quand(vue)}</p>
     {#if vue.introuvables.length}
-      <p class="mt-1 text-sm text-destructive">{et(vue.introuvables)} : pas de personne de ce nom dans Immich. Le nom doit s'écrire comme dans Immich, ou la personne a un homonyme.</p>
+      <p class="mt-1 text-secondaire text-destructive">{et(vue.introuvables)} : pas de personne de ce nom dans Immich. Le nom doit s'écrire comme dans Immich, ou la personne a un homonyme.</p>
     {/if}
-    <p class="mt-1 text-xs text-muted-foreground">{prete(vue.prete_le)}</p>
-    <p class="mt-2 text-xs text-muted-foreground">Ce qu'affichera le tableau de bord de la chambre. Lecture seule : Home Assistant crée et retire cette page.</p>
+    <p class="mt-1 text-petit text-muted-foreground">{prete(vue.prete_le)}</p>
+    <p class="mt-2 text-petit text-muted-foreground">Ce qu'affichera le tableau de bord de la chambre. Lecture seule : Registre crée et retire cette page.</p>
   </section>
   {#key vue.jeton}
-    <div class="apercu"><Invite jeton={vue.jeton} apercu /></div>
+    <div class="pt-2"><Invite jeton={vue.jeton} apercu /></div>
   {/key}
 {/if}
-
-<style>
-  .vide { display: grid; justify-items: center; gap: 0.5rem; padding: 3rem 1rem; text-align: center; border: 1px dashed var(--border); border-radius: 1.1rem; }
-  .vide p { margin: 0; max-width: 40ch; }
-  .choix { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1rem; }
-  .choix button { min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 0.95rem; }
-  .choix button[aria-pressed='true'] { background: var(--foreground); color: var(--background); font-weight: 600; }
-  .fiche { padding: 1rem 1.25rem; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--card); margin-bottom: 1.25rem; }
-  .apercu { padding-top: 0.5rem; }
-</style>

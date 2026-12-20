@@ -76,27 +76,27 @@
     padding: calc(1rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right)) calc(2rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left)); }
   header { display: flex; align-items: flex-start; gap: 1rem; max-width: 72rem; margin: 0 auto 1rem; padding-right: 3.5rem; }
   .titre { flex: 1; min-width: 0; }
-  .sur { margin: 0; font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
-  h2 { margin: 0.1rem 0 0; font-size: clamp(1.4rem, 4vw, 2rem); font-weight: 300; letter-spacing: -0.01em; overflow-wrap: anywhere; }
-  .compte { margin: 0.2rem 0 0; font-size: 0.85rem; opacity: 0.7; }
+  .sur { margin: 0; font-size: var(--text-petit); letter-spacing: 0.08em; text-transform: uppercase; opacity: 0.7; }
+  h2 { margin: 0.1rem 0 0; font-size: var(--text-grand); font-weight: 300; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .compte { margin: 0.2rem 0 0; font-size: var(--text-secondaire); opacity: 0.7; }
   .grille { list-style: none; margin: 0 auto; padding: 0; max-width: 72rem; display: grid; gap: 4px; grid-template-columns: repeat(auto-fill, minmax(min(26vw, 8.5rem), 1fr)); }
   .grille button { position: relative; display: block; width: 100%; aspect-ratio: 1; padding: 0; border: 0; background: rgb(255 255 255 / 0.05); cursor: pointer; overflow: hidden; border-radius: 3px; }
   .grille img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .lecture { position: absolute; right: 6px; bottom: 4px; color: #fff; text-shadow: 0 1px 3px #000; font-size: 0.85rem; }
+  .lecture { position: absolute; right: 6px; bottom: 4px; color: #fff; text-shadow: 0 1px 3px #000; font-size: var(--text-secondaire); }
   .vide { max-width: 72rem; margin: 2rem auto; opacity: 0.8; }
   .rond { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; flex: none; border-radius: 999px; border: 1px solid rgb(255 255 255 / 0.2);
-    background: rgb(0 0 0 / 0.45); color: #fff; font-size: 1.2rem; cursor: pointer; }
+    background: rgb(0 0 0 / 0.45); color: #fff; font-size: var(--text-intertitre); cursor: pointer; }
   .grand { position: fixed; inset: 0; z-index: 61; display: grid; place-items: center; background: #000; }
   .grand img, .grand video { max-width: 100vw; max-height: 100dvh; object-fit: contain; }
-  .grand .avant, .grand .apres { position: absolute; top: 50%; transform: translateY(-50%); font-size: 1.8rem; }
+  .grand .avant, .grand .apres { position: absolute; top: 50%; transform: translateY(-50%); font-size: var(--text-titre); }
   .grand .avant { left: max(0.5rem, env(safe-area-inset-left)); }
   .grand .apres { right: max(0.5rem, env(safe-area-inset-right)); }
-  .signale { position: absolute; left: 4px; bottom: 4px; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: 0.68rem; font-weight: 600;
+  .signale { position: absolute; left: 4px; bottom: 4px; padding: 0.05rem 0.4rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600;
     background: color-mix(in srgb, var(--app, #a98fd8) 85%, black); color: var(--app-contraste, #1b1230); }
   /* 0.17 : sous la photo en grand, « Pas la bonne année ? » (l'invité) : une bande en bas, lisible sur iPhone */
   .sous { position: absolute; left: 0; right: 0; bottom: 0; max-height: 70dvh; overflow-y: auto; color: #f2ece2;
     padding: 0.5rem max(1rem, env(safe-area-inset-right)) calc(0.75rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
     background: linear-gradient(transparent, rgb(0 0 0 / 0.85) 30%); }
-  .compteur { margin: 0 0 0.1rem; text-align: center; font-size: 0.85rem; opacity: 0.8; }
-  .pied { position: absolute; bottom: calc(0.75rem + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; color: #fff; opacity: 0.8; font-size: 0.85rem; margin: 0; }
+  .compteur { margin: 0 0 0.1rem; text-align: center; font-size: var(--text-secondaire); opacity: 0.8; }
+  .pied { position: absolute; bottom: calc(0.75rem + env(safe-area-inset-bottom)); left: 0; right: 0; text-align: center; color: #fff; opacity: 0.8; font-size: var(--text-secondaire); margin: 0; }
 </style>

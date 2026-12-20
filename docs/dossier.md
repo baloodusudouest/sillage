@@ -49,7 +49,7 @@ Hors de la V1 : page imprimable du journal de naissance, carte Home Assistant et
 
 ## 3. Parcours des clics et des écrans
 
-Quatre entrées : **Sillages**, **À vérifier**, **Connexion**, **Réglages**. Rail sur PC, pilule sur iPhone.
+*Mis à jour en 0.31.0 (charte commune 0.17.0).* Le rail porte, dans l'ordre : **À traiter** (avec son nombre), **Sillages** (écran d'ouverture, `ECRAN_PRINCIPAL` de `lib/config.js`), **Chambres**, puis **Connexion** et **Réglages** en dernier. Le nom de l'appli et l'icône `/icone.svg` sont en haut du rail ; la version est en bas du rail sur PC (elle ouvre le journal des versions), en bas de Réglages sur iPhone. Pas de surtitre sur les écrans.
 
 **Sillages** (écran d'ouverture) — la liste des personnes : portrait, nom, âge, nombre d'étapes. Recherche par nom, groupes de carnet en filtre. Toucher une personne ouvre son chemin.
 
@@ -59,9 +59,15 @@ Quatre entrées : **Sillages**, **À vérifier**, **Connexion**, **Réglages**. 
 
 **Raconter** — plein écran : les étapes se suivent seules (photo phare, nom, âge, deux ou trois photos), avec pause, précédent, suivant, sortie. Sur les temps forts par défaut.
 
-**À vérifier** — des tuiles : photos datées avant la naissance ; scans non datés où la personne figure ; personnes sans date de naissance (lien vers carnet) ; étapes masquées (pour les rétablir).
+**À traiter** (0.31.0) — seulement ce qui attend une décision : les personnes de carnet sans date de naissance dans Immich (leur chemin est rangé par année ; la date se met dans Immich ; carnet muet : le dernier compte lu est gardé ; sans carnet relié : pas de tuile) avec leurs noms en lien vers leur chemin, et le dossier de données quand il refuse l'écriture. Tout à zéro : « Rien à traiter. ». Ce que les invités signalent se traite dans Chambre noire, pas ici. L'ancienne tuile « À vérifier » de Sillages n'existe plus.
 
-**Connexion** — Immich (version, dernière lecture, nombre d'albums) et carnet (dernière liste lue), avec « Vérifier » et « Synchroniser ». **Réglages** — mots des temps forts, vitesse de « Raconter », version, déconnexion.
+**Chambres** — l'aperçu de la page de chaque chambre, en lecture seule.
+
+**Connexion** — une carte par service : Immich, carnet, Chambre noire (Millésime y est fondu depuis le 18/12/2026 ; ses deux tags se règlent sur la carte, sous « Réglages : Chambre noire », avec leur propre Enregistrer) et Registre, avec « Vérifier ». Le dossier de données n'est pas un service. **Réglages** — par blocs : Le chemin (mots des temps forts, dossiers muets, place des vignettes ; un seul Enregistrer), Les hôtes de la maison (ajout et retrait immédiats, chacun au Journal), Les sillages préparés, Restaurer les réglages, le Journal commun (réglages, restaurations, corrections, « J'ai vu » ; défaire seulement si rien n'a changé depuis), les lignes d'état, la version et Se déconnecter.
+
+**Exceptions à la charte (0.31.0)** : la page publique d'un invité (`Invite`, `Signaler`) et deux visionneuses plein écran, `Album` et `Arbre`, qui s'ouvrent aussi depuis les écrans de Julien (Chemin, étape), gardent des boutons en verre sombre sur une photo ou la scène 3D ; le Button du socle n'a pas cette variante. Ils sont listés avec leur raison dans `tools/boutons_nus_permis.txt`. Chantier laissé : une propriété « verre » du Button du socle, puis passer ces quatre fichiers aux composants communs. La page invité garde le vouvoiement (elle s'adresse à des tiers).
+
+**Écart sur les hôtes (0.31.0)** : le bloc « Les hôtes de la maison » n'a pas d'Enregistrer. Ajouter ou retirer un hôte vaut tout de suite, chaque geste est écrit au Journal et peut être annulé (seulement si rien n'a changé depuis). Un geste sur les hôtes ou une annulation au Journal ne touche pas à ce qui est tapé et pas encore enregistré dans « Le chemin ».
 
 ## 4. Design
 

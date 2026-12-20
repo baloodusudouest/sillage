@@ -1,8 +1,12 @@
 """Sillage : le chemin de vie d'une personne, lu dans Immich. Lecture seule.
 
+0.31 : charte commune 0.17.0 (socle 0.17.2) : Journal commun (/api/journal…), /api/etat (dossier de données, lecture
+seule), /api/changelog, À traiter lu par l'Anneau (/api/maison/a-traiter), contrôle de même origine sur toute écriture
+sous /api/, aucun secret renvoyé. Une seule fiche « Chambre noire » dans Connexion (« Scans de Millésime » retirée).
+
 Routes : /health (publique), /api/session, /api/connexion, /api/deconnexion, /api/personnes,
 /api/chemin/{personne} (et /marque), /api/portrait/{personne},
-/api/vignette/{photo}, /api/services (ancienne forme, à retirer en 0.22), /api/maison/services (contrat 3),
+/api/vignette/{photo}, /api/maison/services (contrat 3),
 /api/reglages, /api/restaurer, /externe/sauvegarde (jeton commun), puis l'interface.
 Invités : /api/invite/{jeton} (et /album/{photo}, /vignette/{photo}, /signalement/{photo}).
 Millésime : /externe/signalements et /externe/signalements/traite (jeton commun).
@@ -30,6 +34,7 @@ chaque nuit (SILLAGE_HEURE_FRISES, 2 h par défaut) avec les photos ajoutées : 
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import hashlib
 import hmac
@@ -37,6 +42,7 @@ import secrets
 import unicodedata
 import logging
 import re
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -51,11 +57,11 @@ from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.background import BackgroundTask
 
-from . import __version__, arbre as A, chemin as calcul, maison
+from . import __version__, arbre as A, chemin as calcul, journal as historique, maison
 from .base import ISSUES, SORTES, Base, quand_tz
 from .cache import Cache
 from .auth import COMMUN, DUREE, Sessions, en_https
-from .config import APPLI, IMMICH_PORT, REGLAGES, VARIABLES, Config, charger
+from .config import APPLI, IMMICH_PORT, REGLAGES, REGLAGES_SECRETS, VARIABLES, Config, charger
 from .immich import ErreurImmich, Immich
 
 ETAT: dict = {}
@@ -114,12 +120,12 @@ async def cycle(app: FastAPI):
     cfg.data.mkdir(parents=True, exist_ok=True)
     ETAT.setdefault("immich", Immich(cfg.immich_url, cfg.immich_cle))
     # 0.16 : réglages d'usage ; au premier démarrage, chaque ancienne variable posée est reprise une fois
-    reglages_ = maison.Reglages(cfg.data / "reglages.json", REGLAGES, VARIABLES)
+    reglages_ = maison.Reglages(cfg.data / "reglages.json", REGLAGES, VARIABLES, secrets=REGLAGES_SECRETS)
     for k in reglages_.repris:
         log.warning("Réglage « %s » repris de %s (première fois) ; il se change désormais dans Réglages.", k, VARIABLES[k])
     ETAT.update(cfg=cfg, sessions=Sessions(APPLI, cfg.password, _lire_generation(cfg)),
                 personnes=None, lues={}, albums={}, connues={}, derniere_lecture=None, toutes=None, invites={}, reperes=None,
-                reglages=reglages_, base=Base(cfg.data / "sillage.db"),
+                reglages=reglages_, base=Base(cfg.data / "sillage.db"), a_traiter=A_TRAITER,
                 cache=Cache(cfg.data / "vignettes", reglages_.get("cache_mo")),
                 fond=[], verrous={}, nuit=None, arbre=None, visages_arbre=set(), arbres_invites={},
                 verrous_sillages={}, file_sillages=deque(), prep=_prep_vide())
@@ -127,6 +133,31 @@ async def cycle(app: FastAPI):
     if not ETAT["base"].reglage("cle_photos"):
         ETAT["base"].poser_reglage("cle_photos", secrets.token_hex(32))
     ETAT["cle_photos"] = bytes.fromhex(ETAT["base"].reglage("cle_photos"))
+    # 0.31 : le Journal commun (journal.db) s'ouvre AVANT tout ce qui y écrit. Base illisible : l'appli démarre quand même
+    # (journal absent, routes en 503, aucun geste refusé).
+    ETAT["journal"] = app.state.journal = None
+    try:
+        j = historique.Journal(cfg.data / "journal.db")
+        j.annuleur("reglage", _defaire_reglage)
+        j.annuleur("restauration", _defaire_reglage)
+        j.annuleur("correction", _defaire_correction)
+        j.annuleur("vu", _defaire_vu)
+        ETAT["journal"] = app.state.journal = j
+    except (OSError, sqlite3.Error) as exc:
+        log.warning("journal indisponible (%s)", maison.message_erreur(exc))
+    # Limite de la reprise, posée une seule fois au premier démarrage 0.31 : seules les marques d'AVANT sont reprises ; ce qui est
+    # corrigé ensuite est déjà écrit au Journal par le geste lui-même (sans cela, retirer puis annuler le doublerait).
+    if ETAT["base"].reglage("journal_reprise_avant") is None:
+        ETAT["base"].poser_reglage("journal_reprise_avant", datetime.now().isoformat(timespec="seconds"))
+    reprise = None
+    if ETAT["journal"] is not None:
+        if cfg.synchrone:
+            _reprendre_ancien_historique(ETAT["base"], ETAT["journal"])      # tests : tout est repris avant la première requête
+        else:
+            reprise = asyncio.create_task(_reprendre_en_fond(ETAT["base"], ETAT["journal"]))     # le démarrage n'attend pas
+    for k in reglages_.repris:
+        _noter("reglage-repris", f"Réglage « {REGLAGES_LIBELLES.get(k, 'Un réglage')} » repris de l'ancienne variable de la stack (premier démarrage).",
+               "automatique")
     _effacer_avis_traites()
     # Les invitations posées sans frise (base d'avant la 0.13, arrêt pendant une préparation) sont préparées au démarrage ;
     # 0.17 : celles d'avant la 0.17 aussi (sans dates des photos ni « Aidez-moi à dater »)
@@ -144,9 +175,25 @@ async def cycle(app: FastAPI):
     # 0.18 : copie cohérente de la base chaque nuit (heure de Paris), dans <données>/copies
     copie = asyncio.create_task(maison.planifier_copie(APPLI, [cfg.data / "sillage.db"], cfg.data / "copies",
                                                        maison.HEURES_COPIE[APPLI]))
+    # 0.31 : le dossier de données s'essaie d'abord (au démarrage puis toutes les heures) ; un refus fait échouer le tour
+    # de la tâche, jamais le démarrage
+    maison.TACHES.declarer(TACHE_DONNEES, PERIODE_DONNEES_S)
+    try:
+        with maison.TACHES.tour(TACHE_DONNEES):
+            verifier_donnees()
+    except OSError:
+        pass                              # déjà dit : ETAT["donnees_ecriture"] vaut False, la tâche est en erreur
+    fonds = [asyncio.create_task(surveiller_donnees())]
+    if reprise:
+        fonds.append(reprise)
+    if ETAT["journal"] is not None:
+        fonds.append(asyncio.create_task(ETAT["journal"].planifier_purge()))
     yield
     nuit.cancel()
     copie.cancel()
+    for f in fonds:
+        f.cancel()
+    await asyncio.gather(*fonds, return_exceptions=True)
     for fil in ETAT["fond"]:
         fil.join(timeout=10)
     ETAT["base"].fermer()
@@ -158,6 +205,13 @@ app = FastAPI(title=APPLI, version=__version__, lifespan=cycle, docs_url=None, r
 @app.middleware("http")
 async def garde(request: Request, appel):
     chemin = request.url.path
+    if chemin.startswith("/api/") and request.method not in ("GET", "HEAD", "OPTIONS") and chemin != "/api/connexion":
+        # 0.31 : toute écriture venue d'un autre site est refusée, quelle que soit la route (session par cookie ; les
+        # gestes des invités sur leur page à jeton sont de même origine eux aussi)
+        try:
+            _origine_permise(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
     if chemin.startswith("/ha/"):
         # 0.5 : Home Assistant prépare les invitations des chambres, avec son propre jeton
         jeton = ETAT["cfg"].jeton_ha
@@ -166,10 +220,338 @@ async def garde(request: Request, appel):
     elif chemin.startswith("/api/") and chemin not in PUBLIQUES and not chemin.startswith("/api/invite/") \
             and not ETAT["sessions"].connecte(request.cookies):
         return JSONResponse({"detail": "Connexion nécessaire."}, status_code=401)
-    reponse = await appel(request)
+    # 0.31 : d'où vient le geste, pour le Journal : l'écran (/api/…), ou quelqu'un d'autre (un invité sur sa page, Registre,
+    # Home Assistant, l'Anneau, Chambre noire : /api/invite, /ha, /registre, /externe)
+    externe = chemin.startswith(("/ha/", "/registre/", "/externe/", "/api/invite/"))
+    jeton_origine = _ORIGINE.set("externe" if externe else "ecran")
+    try:
+        reponse = await appel(request)
+    finally:
+        _ORIGINE.reset(jeton_origine)
     if chemin.startswith(("/api/", "/ha/")) and not chemin.startswith(IMAGES) and "/vignette/" not in chemin:
         reponse.headers["Cache-Control"] = "no-store"
     return reponse
+
+
+def _origine_permise(request: Request) -> None:
+    """Origin / Sec-Fetch-Site ne doivent pas montrer un autre site (appliqué par la garde à toute écriture sous /api/,
+    sauf /api/connexion). Sec-Fetch-Site est posé par le navigateur lui-même : fiable même derrière Tailscale Serve ou un
+    relais qui réécrit Host. Sans lui (vieux navigateur, programme), on compare Origin et Host."""
+    site = request.headers.get("sec-fetch-site")
+    if site:
+        if site not in ("same-origin", "none"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
+        return
+    origine = request.headers.get("origin")
+    if origine:
+        hote = origine.split("://", 1)[-1].split("/", 1)[0]
+        if hote != request.headers.get("host"):
+            raise HTTPException(403, "Demande venue d'un autre site : refusée.")
+
+
+class LectureSeule(Exception):
+    """Écriture refusée : l'appli tourne en lecture seule (MAISON_LECTURE_SEULE)."""
+
+
+def exiger_ecriture(quoi: str = "") -> None:
+    """À appeler en tête de toute route, et de toute fonction, qui écrit chez un service extérieur (ici : carnet, pour les
+    propositions des invités). Le refus arrive avant toute trace dans le Journal."""
+    if ETAT["cfg"].lecture_seule:
+        raise LectureSeule(f"Mode lecture seule : rien n'est envoyé{' à ' + quoi if quoi else ''}.")
+
+
+@app.exception_handler(LectureSeule)
+async def _lecture_seule(_: Request, exc: LectureSeule):
+    return JSONResponse({"detail": str(exc)}, status_code=409)
+
+
+# ================================================================ dossier de données, état, changelog (0.31)
+
+TACHE_DONNEES = "ecriture-du-dossier"
+PERIODE_DONNEES_S = 3600
+ID_TUILE_DONNEES = "donnees"
+
+
+def _essai_ecriture(dossier: Path) -> str:
+    """Écrit un fichier d'essai puis l'efface. « ok » ; « ecriture » : l'écriture est refusée (volume plein, en lecture
+    seule, parti) ; « effacement » : l'écriture passe mais le fichier d'essai ne s'efface pas (le dossier reste utilisable)."""
+    essai = dossier / ".essai-ecriture"
+    try:
+        essai.write_text("ok")
+    except OSError:
+        return "ecriture"
+    try:
+        essai.unlink()
+    except OSError:
+        return "effacement"
+    return "ok"
+
+
+def _inscriptible(dossier: Path) -> bool:
+    resultat = _essai_ecriture(dossier)
+    if resultat == "effacement":
+        log.warning("le dossier de données accepte l'écriture mais pas l'effacement du fichier d'essai")
+    return resultat != "ecriture"
+
+
+def verifier_donnees() -> bool:
+    """Essaie d'écrire dans le dossier de données et garde le résultat dans ETAT. Au démarrage, puis toutes les heures
+    (tâche « ecriture-du-dossier »). Un refus devient une tuile « À traiter » (jamais acceptable), ET le tour échoue
+    (OSError) : la tâche passe en erreur dans /health."""
+    cfg = ETAT.get("cfg")
+    if cfg is None:
+        return False
+    avant = ETAT.get("donnees_ecriture")
+    ok = _inscriptible(cfg.data)
+    ETAT["donnees_ecriture"] = ok
+    if avant is not ok and "a_traiter" in ETAT:
+        ETAT["a_traiter"].oublier()          # l'« À traiter » se recalcule à la prochaine lecture
+    if not ok:
+        log.warning("le dossier de données refuse l'écriture")
+        raise OSError("le dossier de données refuse l'écriture")
+    return ok
+
+
+async def surveiller_donnees(dormir=asyncio.sleep, tours: int | None = None) -> None:
+    """Boucle d'une heure (tâche régulière du registre TACHES) ; `dormir` et `tours` servent aux tests."""
+    fait = 0
+    while tours is None or fait < tours:
+        await dormir(PERIODE_DONNEES_S)
+        try:
+            async with maison.TACHES.tour_async(TACHE_DONNEES):
+                await asyncio.to_thread(verifier_donnees)
+        except Exception as exc:                                  # noqa: BLE001 — la boucle ne meurt pas
+            log.warning("essai d'écriture du dossier de données raté (%s)", maison.message_erreur(exc))
+        fait += 1
+
+
+@app.get("/api/etat")
+def etat_donnees():
+    """0.31 : {donnees_ecriture, lecture_seule, origine_lecture_seule}. `donnees_ecriture` faux : le dossier de données
+    refuse l'écriture (tuile « À traiter » `donnees`)."""
+    cfg: Config = ETAT["cfg"]
+    return {"donnees_ecriture": bool(ETAT.get("donnees_ecriture")), "lecture_seule": cfg.lecture_seule,
+            "origine_lecture_seule": cfg.origine_lecture_seule}
+
+
+CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"    # dans l'image : /app/CHANGELOG.md (Dockerfile)
+
+
+@app.get("/api/changelog")
+def changelog():
+    """Les 10 dernières versions (Markdown brut, jamais d'HTML) : {"version", "versions": [{version, date, titre, texte}]}."""
+    cfg: Config = ETAT["cfg"]
+    return {"version": __version__, "versions": maison.lire_changelog(cfg.changelog or CHANGELOG, 10)}
+
+
+# ================================================================ Journal commun (0.31, charte § 11)
+# Un seul historique, `journal.db`, routes du socle (GET /api/journal, POST /api/journal/{id}/annuler…). Une ligne par chose
+# faite, en phrase française complète, jamais un nom technique ni un secret. Origine : « ecran » (un geste de Julien),
+# « automatique » (la nuit, la préparation des sillages, les essais horaires), « externe » (un invité sur sa page, Registre,
+# Home Assistant, Chambre noire : /api/invite, /registre, /ha, /externe). Annulables, « seulement si inchangé » : les
+# réglages (hôtes compris), leur restauration, les corrections d'un chemin et « J'ai vu ». L'ancien registre des corrections
+# (table `marques`) est repris sans perte, ligne par ligne.
+
+_ORIGINE: contextvars.ContextVar[str] = contextvars.ContextVar("sillage_origine", default="automatique")
+_VERROU_REGLAGES = threading.RLock()
+REGLAGES_LIBELLES = {"mots": "Mots des temps forts", "dossiers_muets": "Dossiers muets", "cache_mo": "Place des vignettes",
+                     "tag_estimee": "Début des tags de dates estimées", "tag_non_datee": "Tag des scans non datés",
+                     "hotes": "Hôtes de la maison"}
+# Réglages qui concernent le lien avec un autre service : ils s'affichent sur sa fiche de Connexion (charte § 9), jamais
+# dans Réglages. Les clés ne changent pas (format.md § 8) : seul l'endroit où on les saisit.
+REGLAGES_LIEN = {"chambre-noire": [("tag_estimee", REGLAGES_LIBELLES["tag_estimee"]), ("tag_non_datee", REGLAGES_LIBELLES["tag_non_datee"])]}
+# Aides affichées sous un champ (les phrases d'ici sont les seules : l'écran ne les redit pas)
+REGLAGES_CHAMPS = {
+    "tag_estimee": {"aide": "Début des tags que Chambre noire pose sur un scan daté par estimation (« Date estimée/1975 ±3 »). Vide : ils ne sont pas lus.", "maxi": 200},
+    "tag_non_datee": {"aide": "Tag complet des scans qui attendent une date. Vide : celui que règle Chambre noire, sinon il n'est pas lu.", "maxi": 200},
+}
+
+
+def _noter(quoi: str, phrase: str, origine: str | None = None, service: str | None = None, avant: dict | None = None,
+           apres: dict | None = None, annulable: bool = False, detail: str | None = None):
+    """Écrit au Journal commun ; rend le numéro de la ligne (None si le journal est absent ou en panne : une panne du
+    journal n'empêche jamais le geste, il est déjà fait)."""
+    j = ETAT.get("journal")
+    if j is None:
+        return None
+    try:
+        return j.ecrire(quoi, phrase, origine or _ORIGINE.get(), service, avant=avant, apres=apres, annulable=annulable,
+                        detail=detail)
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("geste fait, mais non noté au journal (%s)", maison.message_erreur(exc))
+        return None
+
+
+def _nom_chambre(chambre: str) -> str:
+    """La chambre telle que Registre et Home Assistant la nomment : « chambre « ami » » (le vrai identifiant, entre guillemets
+    français : jamais un nom de variable ou d'entité reformulé, jamais deviné)."""
+    return f"chambre « {' '.join(str(chambre).split()) or '?'} »"
+
+
+def _libelle_reglage(cle: str) -> str:
+    return REGLAGES_LIBELLES.get(cle, "Un réglage")
+
+
+def _pour_journal(reglages: dict) -> dict:
+    """Les réglages tels qu'ils entrent dans une ligne annulable : les hôtes par leurs identifiants seulement (jamais un
+    nom de personne dans `avant`/`apres`) ; le reste tel quel (aucun réglage de Sillage n'est secret)."""
+    sortie = dict(reglages)
+    if "hotes" in sortie:
+        sortie["hotes"] = [h["id"] for h in sortie["hotes"] or []]
+    return sortie
+
+
+def _noter_reglages(avant: dict, apres: dict, debut: str = "Réglage modifié", quoi: str = "reglage") -> None:
+    """Écrit au Journal ce qui a changé, en une ligne annulable. Une panne du journal n'empêche jamais le réglage."""
+    a, b = _pour_journal(avant), _pour_journal(apres)
+    changes = [k for k in b if b[k] != a.get(k)]
+    if not changes:
+        return
+    noms = ", ".join(_libelle_reglage(k) for k in changes)
+    _noter(quoi, f"{debut} : {noms}", "ecran" if _ORIGINE.get() == "ecran" else None, None,
+           avant={k: a.get(k) for k in changes}, apres={k: b[k] for k in changes}, annulable=True)
+
+
+def _defaire_reglage(avant, apres) -> None:
+    """Annuleur du Journal : remet l'ancienne valeur seulement si la valeur actuelle est encore celle d'après (la
+    vérification et l'écriture sous le même verrou). Permis en lecture seule : les réglages sont à l'appli (charte § 8)."""
+    with _VERROU_REGLAGES:
+        actuel = _pour_journal(_tous_reglages())
+        if not apres or any(actuel.get(k) != v for k, v in apres.items()):
+            raise historique.PlusAnnulable("Ce réglage a changé depuis : rien n'a été remis.")
+        try:
+            _changer(dict(avant or {}))
+        except HTTPException as exc:
+            raise historique.PlusAnnulable("Une personne de ces hôtes n'est plus dans Immich : rien n'a été remis.") from exc
+        except maison.ValeurRefusee as exc:
+            raise historique.PlusAnnulable("L'ancienne valeur n'est plus acceptée : rien n'a été remis.") from exc
+
+
+def _marques_de(personne: str, sorte: str, empreintes) -> dict:
+    """{empreinte: valeur ou None} : l'état actuel de ces marques d'une sorte, pour une ligne annulable."""
+    voulues = set(empreintes)
+    actuelles = ETAT["base"].marques(personne)
+    return {e: (actuelles.get(e) or {}).get(sorte) for e in sorted(voulues)}
+
+
+def _phrase_correction(sorte: str, avant: dict, apres: dict, valeur: str, nom: str) -> str:
+    pour = f" dans le sillage de {nom}" if nom else ""
+    pose = any(v is not None for v in apres.values())
+    if sorte == "titre":
+        return f"Étape nommée « {valeur} »{pour}." if pose else f"Nom d'étape rendu à l'origine{pour}."
+    textes = {"pas_elle": ("Photo écartée : ce n'est pas la bonne personne", "Photo remise dans le sillage"),
+              "retiree": ("Photo retirée du chemin", "Photo remise dans le chemin"),
+              "phare": ("Photo phare choisie pour une étape", "Photo phare d'une étape rendue à l'origine"),
+              "masquee": ("Étape masquée", "Étape remise dans le chemin")}
+    fait, defait = textes[sorte]
+    return (fait if pose else defait) + pour + "."
+
+
+def _noter_correction(personne: str, sorte: str, avant: dict, apres: dict, valeur: str) -> None:
+    try:
+        nom = (_personnes().get(personne) or {}).get("name", "").strip()
+    except Exception:                                              # noqa: BLE001 — Immich muet : le nom manque, rien d'autre
+        nom = ""
+    _noter("correction", _phrase_correction(sorte, avant, apres, valeur, nom), None, None,
+           avant={"personne": personne, "sorte": sorte, "marques": avant},
+           apres={"personne": personne, "sorte": sorte, "marques": apres}, annulable=True)
+
+
+def _defaire_correction(avant, apres) -> None:
+    """Annuleur d'une correction : remet les marques d'avant seulement si elles sont encore celles d'après (sous le verrou
+    de la base). Rien n'est écrit dans Immich : une correction n'est qu'une marque de Sillage."""
+    try:
+        personne, sorte = apres["personne"], apres["sorte"]
+        attendu, nouveau = apres["marques"], avant["marques"]
+    except (KeyError, TypeError) as exc:
+        raise historique.PlusAnnulable("Cette ligne ne dit pas ce qu'il faudrait remettre.") from exc
+    if not ETAT["base"].changer_marques_si(personne, sorte, attendu, nouveau):
+        raise historique.PlusAnnulable("Cette correction a changé depuis : rien n'a été remis.")
+    try:
+        _apres_correction(personne)
+    except Exception as exc:                                       # noqa: BLE001 — la marque est remise : un Immich muet n'y change rien
+        log.warning("après l'annulation d'une correction, le chemin n'a pas été relu (%s)", maison.message_erreur(exc))
+
+
+def _defaire_vu(avant, apres) -> None:
+    """Annuleur de « J'ai vu » : remet l'ancienne date seulement si la date actuelle est encore celle d'après."""
+    base = ETAT["base"]
+    if (base.reglage("nouveautes_vues_le", "") or "") != ((apres or {}).get("vu_le") or ""):
+        raise historique.PlusAnnulable("« Quoi de neuf » a été relu depuis : rien n'a été remis.")
+    base.poser_reglage("nouveautes_vues_le", (avant or {}).get("vu_le") or "")
+
+
+# --- reprise de l'ancien registre des corrections (table `marques`) dans le Journal, sans perte -------------------------
+TAILLE_LOT_REPRISE = 200
+_PHRASES_ANCIENNES = {"pas_elle": "Photo écartée d'un sillage : ce n'était pas la bonne personne",
+                      "retiree": "Photo retirée d'un chemin", "phare": "Photo phare choisie pour une étape",
+                      "titre": "Étape nommée", "masquee": "Étape masquée"}
+
+
+def _ligne_ancienne(r: dict) -> dict:
+    """Une ancienne correction {personne, empreinte, sorte, valeur, le} → une ligne du Journal commun. Jamais la valeur
+    d'un secret (il n'y en a pas ici) ; le détail technique (numéro de la personne, empreinte) reste dans le « Détail »."""
+    phrase = _PHRASES_ANCIENNES.get(r["sorte"], "Correction d'un sillage")
+    if r["sorte"] == "titre" and r.get("valeur"):
+        phrase += f" « {str(r['valeur'])[:80]} »"
+    return {"phrase": phrase + " (reprise de l'ancien registre des corrections).", "le": r["le"] or None, "origine": "ecran",
+            "service": None, "detail": f"Ancienne correction « {r['sorte']} » ; personne {r['personne']} ; photo {r['empreinte']}"}
+
+
+def _cle_reprise(r: dict) -> str:
+    """Clé stable d'une ancienne correction : la correction elle-même (personne, photo, sorte), sa date et son texte
+    (empreinte). Une base restaurée en arrière ou une correction refaite plus tard ne prend pas une ligne pour une autre."""
+    graine = "\x1f".join(str(r.get(k) or "") for k in ("personne", "empreinte", "sorte", "valeur", "le"))
+    return f"sillage-marque-{hashlib.sha1(graine.encode()).hexdigest()[:24]}"
+
+
+def _cles_migrees(j) -> set[str]:
+    """Les clés de reprise déjà posées dans journal.db (table `migrations` du module commun)."""
+    try:
+        c = sqlite3.connect(f"file:{j.chemin}?mode=ro", uri=True, timeout=5)
+        try:
+            return {r[0] for r in c.execute("SELECT cle FROM migrations")}
+        finally:
+            c.close()
+    except sqlite3.Error:
+        return set()
+
+
+def _lignes_a_reprendre(base: Base, j) -> list[dict]:
+    deja = _cles_migrees(j)
+    limite = base.reglage("journal_reprise_avant") or ""
+    return [r for r in base.anciennes_corrections() if (r.get("le") or "") < limite and _cle_reprise(r) not in deja]
+
+
+def _reprendre_lot(j, lot: list[dict]) -> int:
+    return sum(j.migrer([_ligne_ancienne(r)], _cle_reprise(r)) for r in lot)
+
+
+def _reprendre_ancien_historique(base: Base, j) -> int:
+    """Reprise sans perte de l'ancien registre des corrections, d'un seul tenant (tests, petites bases) : chaque ligne entre
+    au Journal commun, NON annulable (la correction vit encore dans le chemin : « Remettre » s'y fait) et jamais purgée. Une
+    clé PAR LIGNE (`_cle_reprise`, table `migrations`), pas de marque globale : un journal refait se rattrape au démarrage
+    suivant, sans doublon. Toute erreur est notée, jamais bloquante. Rend le nombre de lignes reprises."""
+    try:
+        return _reprendre_lot(j, _lignes_a_reprendre(base, j))
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("reprise de l'ancien historique ratée (%s)", maison.message_erreur(exc))
+        return 0
+
+
+async def _reprendre_en_fond(base: Base, j, lot: int = TAILLE_LOT_REPRISE) -> int:
+    """La même reprise, hors du démarrage : par lots, dans un fil ; l'appli répond (/health) pendant ce temps."""
+    repris = 0
+    try:
+        restantes = await asyncio.to_thread(_lignes_a_reprendre, base, j)
+        for i in range(0, len(restantes), lot):
+            repris += await asyncio.to_thread(_reprendre_lot, j, restantes[i:i + lot])
+            await asyncio.sleep(0)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:                                       # noqa: BLE001
+        log.warning("reprise de l'ancien historique ratée (%s)", maison.message_erreur(exc))
+    return repris
 
 
 @app.exception_handler(ErreurImmich)
@@ -192,7 +574,9 @@ def sante(request: Request):
 @app.get("/api/session")
 def session(request: Request):
     s = ETAT["sessions"]
-    return {"connecte": s.connecte(request.cookies), "version": __version__}
+    cfg: Config = ETAT["cfg"]
+    return {"connecte": s.connecte(request.cookies), "version": __version__, "lecture_seule": cfg.lecture_seule,
+            "origine_lecture_seule": cfg.origine_lecture_seule}
 
 
 @app.post("/api/connexion")
@@ -567,7 +951,10 @@ def nouveautes_vues():
     """0.26.4 : « J'ai vu » : ce qui est arrivé jusqu'ici n'est plus montré (sur tous les appareils) ; les prochaines
     arrivées reviendront dans « Quoi de neuf »."""
     le = datetime.now().isoformat(timespec="seconds")
+    ancien = ETAT["base"].reglage("nouveautes_vues_le", "") or ""
     ETAT["base"].poser_reglage("nouveautes_vues_le", le)
+    _noter("vu", "« Quoi de neuf » : tout est marqué comme vu.", None, None, avant={"vu_le": ancien}, apres={"vu_le": le},
+           annulable=True)
     return {"ok": True, "vu_le": le}
 
 
@@ -606,6 +993,15 @@ def verifier(personne: str, request: Request):
             "mis_a_jour": True}
 
 
+def _apres_correction(personne: str) -> None:
+    """Ce qui suit une correction (ou son annulation) : les frises d'invités où paraît la personne sont refaites, et son
+    sillage préparé est refait tout de suite (le contexte a changé) avec les photos déjà lues."""
+    _oublier([i["jeton"] for i in ETAT["base"].invitations() if any(p["id"] == personne for p in i["personnes"])])
+    fiche = _personnes().get(personne)
+    if fiche:
+        _preparer_sillage(personne, fiche, recentes=True)
+
+
 @app.post("/api/chemin/{personne}/marque")
 def marquer(personne: str, request: Request, corps: dict = Body(...)):
     """Une correction : « ce n'est pas elle », retirer une photo, choisir la photo phare, nommer ou masquer une étape.
@@ -622,12 +1018,13 @@ def marquer(personne: str, request: Request, corps: dict = Body(...)):
         raise HTTPException(404, "Photo inconnue de Sillage : relis le chemin.")
     if sorte == "titre" and corps.get("poser") and not valeur:
         raise HTTPException(422, "Le nom est vide.")
-    ETAT["base"].marquer(personne, sorte, [connues[str(i)] for i in (corps.get("effacer") or [])],
-                         connues[str(corps["poser"])] if corps.get("poser") else None, valeur)
-    # 0.13 : les frises d'invités où paraît cette personne sont refaites avec la correction
-    _oublier([i["jeton"] for i in ETAT["base"].invitations() if any(p["id"] == personne for p in i["personnes"])])
-    # 0.25 : le sillage préparé est refait tout de suite (le contexte a changé) avec les photos déjà lues
-    _preparer_sillage(personne, _personnes()[personne], recentes=True)
+    effacer = [connues[str(i)] for i in (corps.get("effacer") or [])]
+    poser = connues[str(corps["poser"])] if corps.get("poser") else None
+    touchees = list(dict.fromkeys(effacer + ([poser] if poser else [])))
+    avant = _marques_de(personne, sorte, touchees)
+    ETAT["base"].marquer(personne, sorte, effacer, poser, valeur)
+    _noter_correction(personne, sorte, avant, _marques_de(personne, sorte, touchees), valeur)
+    _apres_correction(personne)
     return _chemin(personne, hote=request.headers.get("host", ""))
 
 
@@ -673,6 +1070,7 @@ def sejour(corps: dict = Body(...)):
     noms = [str(n).strip() for n in (corps.get("noms") or []) if str(n).strip()][:4]
     if not noms:
         ETAT["base"].retirer_invites(chambre)
+        _noter("sejour", f"Page d'invités de la {_nom_chambre(chambre)} retirée (Home Assistant).", "externe", None)
         return {"chemin": "", "trouves": [], "manquants": [], "expire": None}
     try:
         dernier = date.fromisoformat(str(corps.get("jusqu_au", ""))[:10])
@@ -692,12 +1090,15 @@ def sejour(corps: dict = Body(...)):
     jeton = ETAT["base"].poser_invite(chambre, trouves or [{"id": "", "nom": n} for n in noms], expire, du, dernier.isoformat())
     if not ETAT["base"].frise(jeton):                # nouvelle invitation : sa frise se prépare tout de suite, en fond
         _en_fond(_preparer, [jeton])
+    _noter("sejour", f"Page d'invités de la {_nom_chambre(chambre)} préparée jusqu'au {historique.date_courte(dernier.isoformat())} "
+                     "(Home Assistant).", "externe", None)
     return {"chemin": f"/invite/{jeton}", "trouves": [t["nom"] for t in trouves], "manquants": manquants, "expire": expire}
 
 
 # ================================================================ Registre (0.28, jeton commun)
 
 ETATS_REGISTRE = ("reserve", "en_cours", "termine", "annule")
+_ETAT_SEJOUR = {"reserve": "réservé", "en_cours": "en cours", "termine": "terminé", "annule": "annulé"}
 CAPACITES = ("repris", "test")          # 0.29 : annoncées dans /health ; Registre n'envoie « repris » ou « test » qu'à qui les a
 REFUS_MINIATURES: dict[str, float] = {}  # 0.29 : photo refusée → quand ; un refus est gardé 10 min (Immich n'est pas relu)
 REFUS_DUREE_S = 600
@@ -809,6 +1210,9 @@ def registre_sejour(rid: str, request: Request, corps: dict = Body(...)):
     base.poser_registre(rid, version, chambre, arrivee, depart, etat, invites, **drapeaux)
     REFUS_MINIATURES.clear()                               # 0.29 : un séjour change, les refus gardés ne valent plus
     base.poser_reglage("registre_dernier_appel", datetime.now().isoformat(timespec="seconds"))
+    _noter("sejour", f"Séjour annoncé par Registre : {_nom_chambre(chambre)}, du {historique.date_courte(arrivee)} au "
+                     f"{historique.date_courte(depart)} ({_ETAT_SEJOUR.get(etat, etat)}"
+                     + (", repris" if drapeaux["repris"] else ", essai" if drapeaux["test"] else "") + ").", "externe", "registre")
     if drapeaux["repris"] or drapeaux["test"]:
         # 0.29 : « repris » (séjour d'avant Registre) ou « test » : rangé, rien d'autre. Ni page d'invité, ni jeton,
         # ni frise, ni oubli d'un séjour noté ; la page de la chambre en cours n'est pas touchée. L'accusé d'un séjour
@@ -1193,6 +1597,7 @@ def sillages_preparer():
         raise HTTPException(409, "Une préparation est déjà en cours.")
     if not _tout_preparer(True, False, "bouton") and ETAT["prep"]["derniere_erreur"]:
         raise HTTPException(503, ETAT["prep"]["derniere_erreur"])
+    _noter("preparation", "Préparation de tous les sillages lancée.", None, None)
     return {"ok": True}
 
 
@@ -1208,7 +1613,10 @@ def _rafraichir_tout() -> None:
     ETAT["nuit"] = datetime.now().isoformat(timespec="seconds")
     # 0.25 : chaque sillage vérifié ; 0.25.1 : le mardi (choix de Julien), tous refaits (un album renommé ne change
     # pas l'empreinte)
-    _tout_preparer(datetime.now().weekday() == JOUR_REFECTION, False, "nuit")
+    tout_refait = datetime.now().weekday() == JOUR_REFECTION
+    _tout_preparer(tout_refait, False, "nuit")
+    _noter("nuit", "Mise à jour de la nuit : les frises des chambres sont refaites et les sillages vérifiés"
+                   + (" (tous refaits, c'est mardi)." if tout_refait else "."), "automatique")
 
 
 TACHE_NUIT = "frises-de-nuit"              # 0.18 : nom de la boucle de nuit dans /health (taches)
@@ -1278,25 +1686,30 @@ def _hotes_valides(valeur) -> list[dict]:
     return [{"id": i, "nom": connues[i]["name"].strip()} for i in dict.fromkeys(voulus)]
 
 
-def _changer(valeurs: dict) -> list[str]:
-    """Change des réglages (écran ou restauration) et en tire les effets sans redémarrer. Rend les clés changées.
-    Mauvais type → HTTPException 400, rien n'est changé."""
-    avant = _tous_reglages()
-    hotes = _hotes_valides(valeurs["hotes"]) if "hotes" in valeurs else None
-    autres = {k: v for k, v in valeurs.items() if k in REGLAGES}
-    if "cache_mo" in autres and (isinstance(autres["cache_mo"], bool) or not isinstance(autres["cache_mo"], (int, str))
-                                 or not str(autres["cache_mo"]).strip().isdigit()):
-        raise HTTPException(400, "Place des vignettes : un nombre entier de Mo, 0 ou plus, est attendu.")
-    for k in ("tag_estimee", "tag_non_datee"):
-        if k in autres and not isinstance(autres[k], str):
-            raise HTTPException(400, "Tag : un texte est attendu.")
-    try:
-        ETAT["reglages"].changer(autres)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(400, f"Réglage refusé : {exc}.")
-    if hotes is not None:
-        ETAT["base"].poser_reglage("hotes", hotes)
-    apres = _tous_reglages()
+def _changer(valeurs: dict) -> tuple[dict, dict]:
+    """Change des réglages (écran, restauration ou annulation) et en tire les effets sans redémarrer. Rend (réglages d'avant,
+    réglages d'après), lus sous le même verrou : le Journal n'écrit jamais un « avant » que quelqu'un d'autre a changé.
+    Tout est vérifié AVANT d'écrire : une valeur refusée (maison.ValeurRefusee, avec son champ) ou un hôte inconnu
+    (HTTPException) ne laisse rien de changé."""
+    with _VERROU_REGLAGES:
+        avant = _tous_reglages()
+        hotes = _hotes_valides(valeurs["hotes"]) if "hotes" in valeurs else None
+        autres = {k: v for k, v in valeurs.items() if k in REGLAGES}
+        if "cache_mo" in autres and (isinstance(autres["cache_mo"], bool) or not isinstance(autres["cache_mo"], (int, str))
+                                     or not str(autres["cache_mo"]).strip().isdigit()):
+            raise maison.ValeurRefusee("cache_mo", "un nombre entier de Mo, 0 ou plus, est attendu")
+        for k in ("tag_estimee", "tag_non_datee"):
+            if k in autres and not isinstance(autres[k], str):
+                raise maison.ValeurRefusee(k, "un texte est attendu")
+        try:
+            ETAT["reglages"].changer(autres)
+        except maison.ValeurRefusee:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise maison.ValeurRefusee(next(iter(autres), "reglage"), str(exc)) from exc
+        if hotes is not None:
+            ETAT["base"].poser_reglage("hotes", hotes)
+        apres = _tous_reglages()
     changes = [k for k in apres if apres[k] != avant.get(k)]
     if "cache_mo" in changes:
         ETAT["cache"].regler(apres["cache_mo"])
@@ -1306,22 +1719,38 @@ def _changer(valeurs: dict) -> list[str]:
         _oublier([i["jeton"] for i in ETAT["base"].invitations()])   # les frises des chambres sont refaites
     if {"mots", "dossiers_muets", "tag_estimee", "tag_non_datee"} & set(changes):
         _en_fond(_tout_preparer, False, False, "reglages")          # 0.25 : les sillages préparés suivent, en fond
-    return changes
+    return avant, apres
+
+
+def _vue_reglages() -> dict:
+    """Ce que l'API rend (aucun secret : Sillage n'en a pas dans ses réglages) : les valeurs, leurs libellés, les aides."""
+    return {"reglages": {**ETAT["reglages"].vue(), "hotes": ETAT["base"].reglage("hotes", [])},
+            "noms": REGLAGES_LIBELLES, "champs": REGLAGES_CHAMPS}
+
+
+def _refus(exc: "maison.ValeurRefusee") -> JSONResponse:
+    return JSONResponse({"detail": f"Valeur refusée : {exc}.", "champ": exc.champ}, status_code=400)
 
 
 @app.get("/api/reglages")
 def reglages():
-    """Les réglages d'usage de Sillage (0.7 : les hôtes ; 0.16 : mots, dossiers muets, vignettes, tags de Millésime)."""
-    return _tous_reglages()
+    """Les réglages d'usage de Sillage (0.7 : les hôtes ; 0.16 : mots, dossiers muets, vignettes, tags de Chambre noire).
+    0.31 : forme commune {reglages, noms, champs}. Permis en lecture seule : ce sont les réglages de l'appli (charte § 8)."""
+    return _vue_reglages()
 
 
 @app.put("/api/reglages")
-def regler(corps: dict = Body(...)):
+def regler(corps=Body(...)):
     if not isinstance(corps, dict):
-        raise HTTPException(400, "Un objet de réglages est attendu.")
-    for k in _changer(corps):
+        raise HTTPException(400, "Réglages attendus sous la forme {clé: valeur}.")
+    try:
+        avant, apres = _changer(corps)
+    except maison.ValeurRefusee as exc:
+        return _refus(exc)
+    _noter_reglages(avant, apres)
+    for k in [k for k in apres if apres[k] != avant.get(k)]:
         log.info("Réglage « %s » changé dans Réglages.", k)
-    return reglages()
+    return _vue_reglages()
 
 
 @app.get("/externe/sauvegarde")
@@ -1371,15 +1800,28 @@ def restaurer_voir(le: str = ""):
 
 @app.post("/api/restaurer")
 def restaurer(corps: dict = Body(...)):
-    """Applique les réglages d'une sauvegarde qui diffèrent de l'actuel (réglages seulement : rien n'est écrit ailleurs)."""
+    """Applique les réglages d'une sauvegarde qui diffèrent de l'actuel (réglages seulement : rien n'est écrit ailleurs).
+    Chaque réglage est appliqué seul : un qui n'a plus le bon type (ancienne version) est ignoré, les autres passent."""
     le = str((corps or {}).get("le", "")).strip()
     if not JOUR.match(le):
         raise HTTPException(400, "Date attendue sous la forme AAAA-MM-JJ.")
     s = _chez_l_anneau(le)
-    diffs = maison.differences(_tous_reglages(), s.get("reglages") or {}, EXCLUS)
-    changes = _changer({d["cle"]: d["sauve"] for d in diffs}) if diffs else []
-    log.warning("Réglages restaurés depuis la sauvegarde du %s : %s.", le, ", ".join(changes) or "rien à changer")
-    return reglages()
+    avant: dict = {}
+    apres: dict = {}
+    appliques, ignores = [], []
+    for d in maison.differences(_tous_reglages(), s.get("reglages") or {}, EXCLUS):
+        try:
+            d_avant, d_apres = _changer({d["cle"]: d["sauve"]})
+        except (maison.ValeurRefusee, HTTPException):
+            ignores.append(d["cle"])
+            continue
+        avant.setdefault(d["cle"], d_avant.get(d["cle"]))
+        apres[d["cle"]] = d_apres.get(d["cle"])
+        appliques.append(d["cle"])
+    log.warning("Réglages restaurés depuis la sauvegarde du %s : %s.", le, ", ".join(appliques) or "rien à changer")
+    if appliques:
+        _noter_reglages(avant, apres, f"Réglages restaurés depuis la sauvegarde du {historique.date_courte(le)}", "restauration")
+    return {"le": le, "appliques": appliques, "ignores": ignores, **_vue_reglages()}
 
 
 @app.get("/api/chambres")
@@ -1484,6 +1926,7 @@ def signaler(jeton: str, photo: str, corps: dict = Body(...)):
                                   [p["id"] for p in personnes if p.get("id")], LIMITE_AVIS)
     if ligne is None:
         raise HTTPException(429, TROP)
+    _noter("avis", f"Un invité propose {'vers ' if corps.get('environ') else ''}{annee} pour une photo.", "externe", None)
     return {"message": MERCI, "photo": photo, **_etat_avis(jeton)}
 
 
@@ -1494,7 +1937,10 @@ def changer_d_avis(jeton: str, photo: str):
     asset = _asset(inv, photo)
     if not asset:
         raise HTTPException(404, "Photo inconnue de cette invitation.")
-    return {"retires": ETAT["base"].retirer_signalement(jeton, asset), "photo": photo, **_etat_avis(jeton)}
+    retires = ETAT["base"].retirer_signalement(jeton, asset)
+    if retires:
+        _noter("avis", "Un invité a retiré son avis sur la date d'une photo.", "externe", None)
+    return {"retires": retires, "photo": photo, **_etat_avis(jeton)}
 
 
 @app.get("/api/invite/{jeton}/album/{photo}")
@@ -1560,6 +2006,10 @@ def signalement_traite(request: Request, corps: dict = Body(...)):
     if issue not in ISSUES:
         raise HTTPException(422, "« issue » : acceptee, corrigee ou ecartee.")
     fermes, _personnes = ETAT["base"].traiter(asset, issue)
+    if fermes:
+        quoi = {"acceptee": "retenu", "corrigee": "corrigé", "ecartee": "écarté"}.get(issue, issue)
+        nombre = "un avis d'invité" if fermes == 1 else f"{fermes} avis d'invités"
+        _noter("avis", f"Chambre noire a traité {nombre} sur une photo ({quoi}).", "externe", "chambre-noire")
     return {"fermes": fermes}
 
 
@@ -1794,6 +2244,10 @@ def _envoyer_propositions() -> int:
     restent et repartent à la prochaine proposition ou la nuit. Refusée par carnet (400) : marquée, plus renvoyée."""
     if not ETAT["cfg"].jeton:
         return 0
+    try:
+        exiger_ecriture("carnet")        # lecture seule : les propositions restent gardées ici, rien ne part vers carnet
+    except LectureSeule:
+        return 0
     envoyees = 0
     for p in ETAT["base"].propositions_a_envoyer():
         try:
@@ -1804,6 +2258,7 @@ def _envoyer_propositions() -> int:
         if r.status_code == 200:
             ETAT["base"].proposition_envoyee(p["id"])
             envoyees += 1
+            _noter("proposition", "Une proposition d'un invité sur l'arbre est envoyée à carnet.", None, "carnet")
         elif r.status_code == 400:
             log.warning("Proposition refusée par carnet : %s", r.text[:200])
             ETAT["base"].proposition_envoyee(p["id"], "refusee")
@@ -1869,25 +2324,6 @@ def video(photo: str, request: Request):
 
 # ================================================================ services
 
-@app.get("/api/services")
-def services():
-    """ANCIENNE forme de l'écran Connexion (jusqu'à 0.20.0), gardée telle quelle en 0.21.0 seulement : à retirer à la
-    version suivante (0.22.0). L'écran lit maintenant /api/maison/services (contrat 3, section « fiches Connexion »)."""
-    try:
-        version, erreur = ETAT["immich"].version(), ""
-        nombre = len(_personnes(frais=True))
-        _reperes(frais=True)
-    except ErreurImmich as exc:
-        version, erreur, nombre = "", str(exc), 0
-    return {"immich": {"repond": not erreur, "version": version, "erreur": erreur, "personnes": nombre,
-                       "lecture_seule": True},
-            "carnet": ETAT.get("carnet", {"regle": bool(ETAT["cfg"].jeton), "erreur": "", "fiches": 0}),
-            "millesime": ETAT.get("reperes_etat", {"regle": bool(_reglage("tag_estimee") or _reglage("tag_non_datee")),
-                                                   "lu": False, "erreur": "", "estimees": 0, "non_datees": 0,
-                                                   "tag_non_datee": _reglage("tag_non_datee"), "source": "", "chambre_noire": ""}),
-            "cache": ETAT["cache"].place()}
-
-
 # ================================================================ fiches « Connexion » (0.21.0, contrat 3, socle 0.11.0)
 # GET /api/maison/services et POST /api/maison/services/{id}/verifier (session ou ANNEAU_CLE) : écran commun
 # $lib/services/Services.svelte, et fiche « État » de l'Anneau. Essais légers, une lecture courte chacun, rien d'écrit :
@@ -1913,29 +2349,29 @@ def _essai_carnet():
     return True, f"Répond. {_pluriel(len(fiches), 'fiche liée', 'fiches liées')} à une personne d'Immich."
 
 
-def _essai_millesime():
-    """Une lecture : la liste des tags d'Immich. Les nombres de scans sont ceux du dernier calcul du chemin."""
+def _essai_chambre_noire():
+    """Une réponse de Chambre noire dès que le jeton commun est posé (même si le tag est réglé ici : c'est la liaison qu'on
+    éprouve), puis une lecture : la liste des tags d'Immich. Sans jeton commun, Chambre noire n'est pas interrogée et la
+    phrase le dit. Les nombres de scans sont ceux du dernier calcul du chemin. (Millésime, fondu dans Chambre noire le
+    18/12/2026, n'a plus de fiche à part.)"""
+    tag_cn, raison = _tag_de_chambre_noire()                    # sans jeton commun : ("", "") sans rien demander
+    if raison:
+        return False, raison
+    interrogee = bool(ETAT["cfg"].jeton)
+    debut = "Répond." if interrogee else "Chambre noire n'est pas interrogée (pas de jeton commun) ; tags lus dans Immich."
     tags = [t.get("value") or "" for t in ETAT["immich"].etiquettes()]
     tag_estimee = str(_reglage("tag_estimee") or "").strip().rstrip("/")
     etat = ETAT.get("reperes_etat") or {}
-    tag_non_datee = str(_reglage("tag_non_datee") or "").strip() or etat.get("tag_non_datee") or ""
+    reglee = str(_reglage("tag_non_datee") or "").strip()
+    tag_non_datee = reglee or tag_cn
     if tag_non_datee and tag_non_datee not in tags:
-        d_ou = "réglé dans Réglages" if _reglage("tag_non_datee") else "donné par Chambre noire"
+        d_ou = "réglé ici" if reglee else "donné par Chambre noire"
         return False, f"Le tag des scans non datés {d_ou} est introuvable dans Immich."
     if etat.get("lu"):
-        return True, (f"{_pluriel(etat['estimees'], 'scan daté', 'scans datés')} par estimation, dits « vers … » ; "
+        return True, (f"{debut} {_pluriel(etat['estimees'], 'scan daté', 'scans datés')} par estimation, dits « vers … » ; "
                       f"{etat['non_datees']} en attente de date, hors du chemin.")
     n = sum(1 for v in tags if tag_estimee and calcul.estimation(v, tag_estimee))
-    return True, f"Tags lisibles : {_pluriel(n, 'tag', 'tags')} d'estimation dans Immich."
-
-
-def _essai_chambre_noire():
-    tag, raison = _tag_de_chambre_noire()
-    if raison:
-        return False, raison
-    if _reglage("tag_non_datee"):
-        return True, "Répond. Réglages donne déjà le tag des scans non datés : celui de Chambre noire n'est pas pris."
-    return True, f"Répond. Scans non datés : tag « {tag} »." if tag else "Répond, sans tag des scans non datés réglé."
+    return True, f"{debut} Tags lisibles : {_pluriel(n, 'tag', 'tags')} d'estimation dans Immich."
 
 
 SERVICES = maison.Services(APPLI)
@@ -1952,20 +2388,14 @@ SERVICES.ajouter(
     ecrit="Il n'y écrit rien.",
     regle=lambda: bool(ETAT["cfg"].jeton), reglage="MAISON_JETON (jeton commun de la maison)", essai=_essai_carnet)
 SERVICES.ajouter(
-    "millesime", "Scans de Millésime", genre="maison", cible="millesime",
-    lit="Sillage lit dans Immich les tags que Millésime pose sur les scans : le début des tags d'estimation et le tag "
-        "complet des scans non datés, réglés dans Réglages (vide : celui de Chambre noire). La clé d'API doit pouvoir "
-        "lire les tags. Pas réglé : les scans sont pris avec la date qu'ils portent dans Immich.",
+    "chambre-noire", "Chambre noire", genre="maison", cible="chambre-noire",
+    lit="Sillage lit dans Immich les tags que Chambre noire pose sur les scans : le début des tags d'estimation et le tag "
+        "complet des scans non datés (vide : celui que Chambre noire donne). La clé d'API doit pouvoir lire les tags. Pas "
+        "réglé : les scans sont pris avec la date qu'ils portent dans Immich.",
     ecrit="Rien n'est écrit.",
     regle=lambda: bool(_reglage("tag_estimee") or _reglage("tag_non_datee") or ETAT["cfg"].jeton),
-    reglage="MAISON_JETON (tag de Chambre noire), ou les tags dans Réglages", essai=_essai_millesime)
-SERVICES.ajouter(
-    "chambre-noire", "Chambre noire", genre="maison", cible="chambre-noire",
-    lit="Le tag des scans non datés que pose Chambre noire, quand Réglages le laisse vide. Sans lui, le tag des scans "
-        "non datés n'est pas lu.",
-    ecrit="Rien.",
-    regle=lambda: bool(ETAT["cfg"].jeton), reglage="MAISON_JETON (jeton commun de la maison)",
-    essai=_essai_chambre_noire)
+    reglage="MAISON_JETON (tag de Chambre noire), ou les deux tags ci-dessous", essai=_essai_chambre_noire,
+    reglages_lien=REGLAGES_LIEN["chambre-noire"])
 def _essai_registre():
     """0.28 : Sillage n'appelle pas Registre ; l'essai lit la dernière annonce reçue."""
     dernier = ETAT["base"].reglage("registre_dernier_appel")
@@ -1976,13 +2406,86 @@ def _essai_registre():
 
 SERVICES.ajouter(
     "registre", "Registre", genre="maison", cible="registre",
-    lit="0.28 : chaque séjour annoncé par Registre (un lit : chambre, dates, invités, état ; PUT /registre/sejours/{id}, "
+    lit="Chaque séjour annoncé par Registre (un lit : chambre, dates, invités, état ; PUT /registre/sejours/{id}, "
         "jeton commun MAISON_JETON). La page d'invitation de chaque chambre en est tirée.",
     ecrit="Rien chez Registre : la réponse à chaque annonce porte le chemin de la page de la chambre, que Registre "
           "donne à Home Assistant.",
     regle=lambda: bool(maison.jetons()), reglage="MAISON_JETON (jeton commun de la maison)", essai=_essai_registre)
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
+
+
+@app.middleware("http")
+async def _meme_origine_des_fiches(request: Request, appel):
+    """« Vérifier » d'une fiche (POST /api/maison/services/{id}/verifier) passe par la route du socle, montée avant la
+    garde : le contrôle de même origine est refait ici. L'Anneau appelle depuis son serveur, sans en-tête de navigateur."""
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.url.path.startswith(maison.CHEMIN_SERVICES + "/"):
+        try:
+            _origine_permise(request)
+        except HTTPException as exc:
+            return JSONResponse({"detail": exc.detail}, status_code=exc.status_code)
+    return await appel(request)
+
+
+# ================================================================ « À traiter » (contrat 4, socle 0.17)
+
+def _sans_naissance() -> list[dict] | None:
+    """Les personnes de carnet sans date de naissance dans Immich (de quoi calculer leur âge ; la date se met dans Immich).
+    Seules comptent les personnes de carnet : les autres personnes nommées d'Immich ne sont rien que Julien ait à décider.
+    carnet muet : le dernier compte lu est gardé (pas de saut) ; jamais lu : rien. Sans carnet relié (pas de jeton commun ou
+    aucune fiche liée) : None, il n'y a pas de tuile. Immich muet : le dernier compte aussi, sans faire tomber le calcul."""
+    try:
+        liste = list(_personnes().values())
+    except (ErreurImmich, httpx.HTTPError) as exc:
+        log.warning("À traiter : personnes illisibles (%s)", maison.message_erreur(exc))
+        return ETAT.get("sans_naissance_dernier")
+    etat = ETAT.get("carnet") or {}
+    if not etat.get("regle"):
+        return None
+    if etat.get("erreur"):
+        return ETAT.get("sans_naissance_dernier")
+    if not etat.get("fiches"):
+        return None
+    lues = sorted(({"id": p["id"], "nom": p["name"].strip()} for p in liste
+                   if p.get("carnet") and not calcul.jour(p.get("birthDate"))), key=lambda p: calcul._plat(p["nom"]))
+    ETAT["sans_naissance_dernier"] = lues
+    return lues
+
+
+def _tuiles_a_traiter() -> list[dict]:
+    """Ce qui attend une décision de Julien, et rien d'autre : le dossier de données qui refuse l'écriture (jamais
+    acceptable) et les personnes de carnet sans date de naissance (leur âge ne se calcule pas ; elle se règle dans Immich).
+    Ne sont pas publiés : les avis d'invités (traités dans Chambre noire), les compteurs qui informent sans rien attendre."""
+    tuiles = []
+    sans = _sans_naissance()
+    if sans is not None:
+        tuiles.append({"id": "sans-naissance", "nom": "Sans date de naissance", "nombre": len(sans)})
+    if not ETAT.get("donnees_ecriture", True):
+        tuiles.append({"id": ID_TUILE_DONNEES, "nom": "Dossier de données", "nombre": 1})
+    return tuiles
+
+
+@app.get("/api/a-traiter")
+def a_traiter_detail():
+    """Le détail de la tuile « Sans date de naissance » pour l'écran : les noms (l'Anneau n'en lit que le nombre)."""
+    return {"sans_naissance": _sans_naissance() or [], "donnees_ecriture": bool(ETAT.get("donnees_ecriture", True))}
+
+
+A_TRAITER = maison.monter_a_traiter(app, _tuiles_a_traiter, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies),
+                                    lien="#/a-traiter")
+
+
+@app.middleware("http")
+async def _oublier_a_traiter(request: Request, appel):
+    """Tout geste d'écriture peut changer l'« À traiter » : la lecture suivante recalcule."""
+    reponse = await appel(request)
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and reponse.status_code < 400:
+        A_TRAITER.oublier()
+    return reponse
+
+
+# Le Journal commun (routes du socle) : AVANT la route qui sert l'interface (adresse fourre-tout), APRÈS la garde.
+historique.monter(app, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies), exiger_ecriture)
 
 
 # ================================================================ interface

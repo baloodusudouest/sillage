@@ -1,5 +1,6 @@
 <script>
   import Repliable from '$lib/components/Repliable.svelte'
+  import Attente from '$lib/components/Attente.svelte'
   // Le chemin d'une personne : un chapitre par décennie d'âge, les étapes posées le long du trait.
   // Sur PC les étapes alternent de part et d'autre du trait ; sur iPhone elles sont d'un seul côté.
   import { onMount, tick } from 'svelte'
@@ -121,35 +122,34 @@
 
 <svelte:window onscroll={mesurer} onresize={mesurer} />
 
-<a href="#/sillages" class="mb-4 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+<a href="#/sillages" class="mb-4 inline-flex min-h-11 items-center gap-1.5 text-secondaire text-muted-foreground hover:text-foreground">
   <ArrowLeft class="size-4" aria-hidden="true" />Tous les sillages
 </a>
 
 {#if erreur}
-  <p class="mb-4 rounded-2xl border border-destructive/50 p-4 text-sm" role="alert">{erreur}</p>
+  <p class="mb-4 rounded-2xl border border-destructive/50 p-4 text-secondaire" role="alert">{erreur}</p>
 {/if}
 {#if erreur && !chemin}
   <span></span>
 {:else if !chemin}
-  <p class="text-sm text-muted-foreground" role="status">Lecture des photos dans Immich… Pour une personne très photographiée, cela prend quelques secondes.</p>
+  <Attente nombre={3} libelle="Lecture des photos dans Immich… Pour une personne très photographiée, cela prend quelques secondes." />
 {:else}
   <header class="mb-6 flex flex-wrap items-center gap-4">
     <img src={'/api/portrait/' + id} alt="" class="size-20 rounded-full bg-secondary object-cover" />
     <div class="min-w-0 flex-1">
-      <p class="etiquette">Sillage</p>
       <h1 class="titre text-balance">{chemin.personne.nom}</h1>
-      <p class="mt-1 text-sm text-muted-foreground">
+      <p class="mt-1 text-secondaire text-muted-foreground">
         {chemin.personne.naissance ? 'Naissance le ' + dateLongue(chemin.personne.naissance) + ' · ' : ''}{chemin.personne.fin ? 'Décès le ' + dateLongue(chemin.personne.fin) + ' · ' : ''}{chemin.etapes} étape{chemin.etapes > 1 ? 's' : ''}, {chemin.photos} photo{chemin.photos > 1 ? 's' : ''}
       </p>
       {#if chemin.personne.decede && !chemin.personne.fin}
-        <p class="mt-1 text-xs text-muted-foreground">Décédé(e) d'après carnet, sans date : la mettre dans carnet ou dans Treemich.</p>
+        <p class="mt-1 text-petit text-muted-foreground">Décédé(e) d'après carnet, sans date : la mettre dans carnet ou dans Treemich.</p>
       {/if}
     </div>
     <div class="flex w-full items-center gap-2 sm:w-auto">
       {#if forts > 0}
-        <div class="flex rounded-full border p-1" role="group" aria-label="Ce que le chemin montre">
-          <button type="button" aria-pressed={!tout} onclick={() => (tout = false)} class="h-8 rounded-full px-3 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground">Temps forts</button>
-          <button type="button" aria-pressed={tout} onclick={() => (tout = true)} class="h-8 rounded-full px-3 text-sm aria-pressed:bg-primary aria-pressed:text-primary-foreground">Tout</button>
+        <div class="flex gap-1 rounded-xl border p-1" role="group" aria-label="Ce que le chemin montre">
+          <Button variant={tout ? 'ghost' : 'default'} aria-pressed={!tout} onclick={() => (tout = false)}>Temps forts</Button>
+          <Button variant={tout ? 'default' : 'ghost'} aria-pressed={tout} onclick={() => (tout = true)}>Tout</Button>
         </div>
       {/if}
       {#if arbre}
@@ -164,13 +164,13 @@
   </header>
 
   {#if verification || misAJour}
-    <p class="-mt-3 mb-4 text-xs text-muted-foreground" role="status">
+    <p class="-mt-3 mb-4 text-petit text-muted-foreground" role="status">
       {verification ? 'Vérification des dernières photos…' : 'Mis à jour avec les dernières photos.'}
     </p>
   {/if}
 
   {#if !chemin.etapes}
-    <p class="rounded-2xl border bg-card p-5 text-sm text-muted-foreground">Aucune photo datée de cette personne dans Immich pour l'instant.</p>
+    <p class="rounded-2xl border bg-card p-5 text-secondaire text-muted-foreground">Aucune photo datée de cette personne dans Immich pour l'instant.</p>
   {/if}
 
   <div class="chemin" bind:this={boite} style:--avancee={avancee}>
@@ -181,14 +181,14 @@
           {#each c.etapes as e (e.cle)}
             <li id={'etape-' + e.cle} class="etape {e.cote}" class:petite={e.nombre === 1 && !e.nom} class:masquee={e.masquee} use:apparait>
               <span class="point" class:fort={e.temps_fort} class:vers={e.vers != null} aria-hidden="true"></span>
-              <button type="button" class="carte" onclick={() => (ouverte = e.cle)} aria-label={(e.nom || quandDit(e)) + ', ' + e.nombre + ' photo' + (e.nombre > 1 ? 's' : '')}>
+              <Button variant="ghost" class="carte" onclick={() => (ouverte = e.cle)} aria-label={(e.nom || quandDit(e)) + ', ' + e.nombre + ' photo' + (e.nombre > 1 ? 's' : '')}>
                 <img src={'/api/vignette/' + e.phare} alt="" loading="lazy" />
                 <span class="dit">
                   {#if e.photos?.some((p) => nouvelles.has(p.id))}<span class="neuf">Nouveau</span>{/if}
                   <strong class:plume={!!e.nom}>{#if e.masquee}<EyeOff class="mr-1 inline size-4 align-[-2px]" aria-label="Masquée" />{/if}{e.nom || quandDit(e)}</strong>
                   <small>{e.nom ? quandDit(e) + foisDit(e) + ' · ' : ''}{ageDit(e.age, e.vers)}{e.age != null && e.nombre > 1 ? ' · ' : ''}{e.nombre > 1 ? e.nombre + ' photos' : ''}</small>
                 </span>
-              </button>
+              </Button>
             </li>
           {/each}
         </ol>
@@ -197,16 +197,16 @@
   </div>
 
   {#if hors.length}
-    <p class="mt-8 rounded-2xl border bg-card p-4 text-sm text-muted-foreground" role="note">
+    <p class="mt-8 rounded-2xl border bg-card p-4 text-secondaire text-muted-foreground" role="note">
       Laissées hors du chemin : {hors.join(', ')}.
-      {#if chemin.ecartees.avant_naissance || chemin.ecartees.sans_date || chemin.ecartees.apres_fin}Leur date est sans doute à corriger dans Immich ou dans Millésime.{/if}
-      {#if chemin.ecartees.scans_non_dates}Les scans entreront dans le chemin quand Millésime les aura datés.{/if}
+      {#if chemin.ecartees.avant_naissance || chemin.ecartees.sans_date || chemin.ecartees.apres_fin}Leur date est sans doute à corriger dans Immich ou dans Chambre noire.{/if}
+      {#if chemin.ecartees.scans_non_dates}Les scans entreront dans le chemin quand Chambre noire les aura datés.{/if}
     </p>
   {/if}
 {/if}
 
 {#if chemin && (chemin.masquees || chemin.de_cote.length)}
-  <section class="mt-8 rounded-2xl border bg-card p-4 text-sm" aria-label="Corrections">
+  <section class="mt-8 rounded-2xl border bg-card p-4 text-secondaire" aria-label="Corrections">
     <h2 class="etiquette mb-2">Tes corrections</h2>
     <div class="flex flex-wrap gap-2">
       {#if chemin.masquees}
@@ -242,7 +242,7 @@
 {/if}
 
 <style>
-  .neuf { display: inline-block; width: fit-content; margin-bottom: 0.15rem; padding: 0 0.45rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; background: var(--app); color: var(--app-contraste); }
+  .neuf { display: inline-block; width: fit-content; margin-bottom: 0.15rem; padding: 0 0.45rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; background: var(--app); color: var(--app-contraste); }
   .chemin { position: relative; --trait: 1.25rem; }
   .chemin::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--trait); width: 3px; margin-left: -1.5px; border-radius: 3px;
                     background: color-mix(in oklab, var(--app) 22%, transparent); }
@@ -251,32 +251,33 @@
                    background: var(--app); transform-origin: top; transform: scaleY(var(--avancee, 1)); transition: transform 0.25s ease-out; }
   .etape { opacity: 0; translate: 0 14px; transition: opacity 0.45s ease, translate 0.45s cubic-bezier(0.2, 0.8, 0.2, 1); }
   .etape:global(.vue) { opacity: 1; translate: 0 0; }
-  .etape.masquee .carte { opacity: 0.55; border-style: dashed; }
+  .etape.masquee :global(.carte) { opacity: 0.55; border-style: dashed; }
   .cote { list-style: none; margin: 0.9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 0.6rem; }
   .cote li { display: grid; gap: 0.35rem; justify-items: start; min-width: 0; }
   .cote img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 0.6rem; background: var(--secondary); }
-  .cote span { font-size: 0.8rem; color: var(--muted-foreground); }
+  .cote span { font-size: var(--text-petit); color: var(--muted-foreground); }
   @media (prefers-reduced-motion: reduce) { .chemin::after { transition: none; transform: none; } .etape { opacity: 1; translate: 0 0; transition: none; } }
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
   section + section { margin-top: 2rem; }
   .chapitre { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; margin: 0 0 1rem; padding: 0.5rem 0 0.5rem calc(var(--trait) * 2 + 0.25rem); background: linear-gradient(var(--background) 70%, transparent); }
-  .chapitre span { font-size: 1.9rem; font-weight: 300; letter-spacing: -0.035em; line-height: 1; color: var(--app); }
+  .chapitre span { font-size: var(--text-titre); font-weight: 300; letter-spacing: -0.035em; line-height: 1; color: var(--app-texte); }
   .etape { position: relative; padding-left: calc(var(--trait) * 2 + 0.25rem); min-width: 0; }
   .point { z-index: 1; position: absolute; left: var(--trait); top: 1.6rem; width: 0.7rem; height: 0.7rem; margin-left: -0.35rem; border-radius: 50%; background: var(--background); border: 2px solid var(--app); }
   .point.fort { background: var(--app); width: 0.95rem; height: 0.95rem; margin-left: -0.475rem; }
   /* 0.14 : un scan daté par estimation : le point en pointillé */
   .point.vers { background: var(--background); border-style: dashed; }
-  .carte { display: flex; flex-direction: column; width: 100%; max-width: 26rem; overflow: hidden; text-align: left; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--card); transition: border-color 0.2s, transform 0.2s; }
-  .carte:hover { border-color: var(--app); transform: translateY(-2px); }
-  .carte img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--secondary); }
+  /* La carte d'une étape est un Button du socle (ghost) : son style passe par :global (le bouton est dessiné par le composant) */
+  .etape :global(.carte) { display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; height: auto; width: 100%; max-width: 26rem; padding: 0; overflow: hidden; text-align: left; white-space: normal; border: 1px solid var(--border); border-radius: 1.1rem; background: var(--card); color: var(--foreground); transition: border-color 0.2s, transform 0.2s; }
+  .etape :global(.carte:hover) { border-color: var(--app); background: var(--card); transform: translateY(-2px); }
+  .etape :global(.carte img) { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--secondary); }
   .dit { display: grid; gap: 0.15rem; padding: 0.7rem 0.9rem 0.8rem; min-width: 0; }
   .dit strong { font-weight: 600; text-wrap: balance; }
-  .dit strong:global(.plume) { font-size: 2.3rem; padding-top: 0.1rem; }
-  .petite .dit strong:global(.plume) { font-size: 1.9rem; }
-  .dit small { font-size: 0.82rem; color: var(--muted-foreground); }
+  .dit strong:global(.plume) { font-size: var(--text-affiche); padding-top: 0.1rem; }
+  .petite .dit strong:global(.plume) { font-size: var(--text-titre); }
+  .dit small { font-size: var(--text-secondaire); color: var(--muted-foreground); }
   /* Une photo isolée, sans nom : une simple ligne sur le trait */
-  .petite .carte { flex-direction: row; align-items: center; max-width: 22rem; border-radius: 0.9rem; }
-  .petite .carte img { width: 4rem; flex: none; aspect-ratio: 1; }
+  .petite :global(.carte) { flex-direction: row; align-items: center; max-width: 22rem; border-radius: 0.9rem; }
+  .petite :global(.carte img) { width: 4rem; flex: none; aspect-ratio: 1; }
   .petite .point { top: 1.65rem; }
   .petite .dit strong { font-weight: 500; }
 
@@ -286,7 +287,7 @@
     .chapitre span { background: var(--background); padding: 0 0.75rem; }
     .etape { padding-left: 0; width: calc(50% - 2rem); }
     .etape.droite { margin-left: calc(50% + 2rem); }
-    .etape.gauche .carte { margin-left: auto; }
+    .etape.gauche :global(.carte) { margin-left: auto; }
     .etape.gauche .point { left: calc(100% + 2rem); }
     .etape.droite .point { left: -2rem; }
     ol { gap: 0; }

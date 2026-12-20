@@ -107,6 +107,32 @@ class Base:
                 self._c.execute("INSERT OR REPLACE INTO marques VALUES (?, ?, ?, ?, ?)",
                                 (personne, poser, sorte, valeur, datetime.now().isoformat(timespec="seconds")))
 
+    def changer_marques_si(self, personne: str, sorte: str, attendu: dict, nouveau: dict) -> bool:
+        """0.31 (Journal) : remet les marques d'une sorte, seulement si leur état actuel est encore `attendu`
+        ({empreinte: valeur ou None}). La vérification et l'écriture sous le même verrou. Rend False si ça a changé."""
+        with self._verrou, self._c:
+            actuel = {e: None for e in attendu}
+            for l in self._c.execute("SELECT empreinte, valeur FROM marques WHERE personne = ? AND sorte = ?", (personne, sorte)):
+                if l["empreinte"] in actuel:
+                    actuel[l["empreinte"]] = l["valeur"]
+            if actuel != dict(attendu):
+                return False
+            maintenant = datetime.now().isoformat(timespec="seconds")
+            for empreinte, valeur in nouveau.items():
+                if valeur is None:
+                    self._c.execute("DELETE FROM marques WHERE personne = ? AND empreinte = ? AND sorte = ?",
+                                    (personne, empreinte, sorte))
+                else:
+                    self._c.execute("INSERT OR REPLACE INTO marques VALUES (?, ?, ?, ?, ?)",
+                                    (personne, empreinte, sorte, valeur, maintenant))
+            return True
+
+    def anciennes_corrections(self) -> list[dict]:
+        """0.31 : toutes les corrections de la table `marques` (reprise dans le Journal commun), des plus anciennes aux plus récentes."""
+        with self._verrou:
+            return [dict(l) for l in self._c.execute(
+                "SELECT personne, empreinte, sorte, valeur, le FROM marques ORDER BY le, personne, empreinte, sorte")]
+
     # ------------------------------------------------------------ 0.5 : invités des chambres
     def invite(self, jeton: str) -> dict | None:
         """L'invitation de ce jeton, si elle n'a pas expiré : {chambre, personnes: [{id, nom}], expire}."""

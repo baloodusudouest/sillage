@@ -1,3 +1,4 @@
 -r requirements.txt
 requests==2.32.5
 pytest==8.4.2
+pyflakes==4.1.0

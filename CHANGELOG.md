@@ -1,5 +1,32 @@
 # Journal des versions
 
+## 0.31.0 — 20 décembre 2026 (charte commune 0.17.0)
+Sillage passe à la charte commune du socle 0.17.2 (modèle : Projectionniste 0.7.0, Gazette). Couleur gardée : lavande `#a98fd8` ; `--app-texte` et `--app-contraste` recalculés (contraste de 6,1 sur la carte et de 6,6 pour le texte posé sur la couleur).
+
+### Interface
+- Le rail suit la charte : icône et nom de l'appli, puis À traiter (avec son nombre), Sillages, Chambres, Connexion et Réglages en dernier. La version est au bas du rail sur PC et ouvre le journal des versions ; sur iPhone elle est au bas de Réglages. L'appli s'ouvre sur Sillages. Plus de surtitre sur les écrans.
+- Nouvel écran À traiter : il ne montre que ce qui attend une décision, c'est-à-dire les personnes sans date de naissance (de carnet seulement, avec leurs noms, en lien vers leur chemin ; carnet muet : le dernier compte lu est gardé ; sans carnet relié : pas de tuile) et, si besoin, le dossier de données qui refuse l'écriture. Sinon : « Rien à traiter. ». La tuile « À vérifier » de Sillages en est partie.
+- Réglages en blocs, un seul « Enregistrer » par bloc : Le chemin, Les hôtes de la maison (ajout et retrait immédiats), Les sillages préparés, Restaurer les réglages, Journal, lignes d'état, version et déconnexion. Les deux tags de Chambre noire ne sont plus dans Réglages : ils se règlent sur la carte de Chambre noire dans Connexion.
+- Connexion : une carte par service (Immich, carnet, Chambre noire, Registre). Millésime, fondu dans Chambre noire le 18/12/2026, n'a plus de carte à part.
+- Boutons du socle partout (familles par rôle, état d'attente), tutoiement sur tes écrans, dates communes (« 15 nov. 2026 »), échelle de tailles de texte du socle. Tout ce qui efface passe par le geste maintenu (appui de 1,5 s sur PC, « Valider » sur écran tactile) : « Rendre le nom d'origine », « Retirer du chemin », « Ce n'est pas cette personne », retrait d'un hôte. Plus de `confirm()`. « Ouvrir dans Immich » reste un lien qui ouvre Immich dans un nouvel onglet.
+- Écart : la page publique d'un invité, son formulaire de signalement et deux visionneuses plein écran (album, arbre 3D, ouvertes aussi depuis tes écrans) gardent leurs boutons en verre sombre sur la photo ; le Button du socle n'a pas cette variante. Ils sont déclarés avec leur raison dans `tools/boutons_nus_permis.txt`. Chantier laissé : une propriété « verre » du Button du socle.
+- Un geste sur les hôtes ou une annulation au Journal ne vide plus ce qui est tapé et pas encore enregistré dans « Le chemin ». La page de l'invité garde le vouvoiement, elle s'adresse à des tiers.
+
+### Serveur
+- Journal commun (`app/journal.py`, socle) : un seul historique « Journal », en Réglages. Ce qu'il garde : réglages changés, restauration, corrections du chemin (étape nommée, masquée, retirée, photo phare, photo mise de côté), « J'ai vu », hôtes, préparation des sillages et passage de nuit (automatiques), séjours de Registre et de Home Assistant (sans nom d'invité), avis des invités, propositions envoyées à carnet. L'ancien historique des corrections (`marques`) est repris sans perte, ligne par ligne, au démarrage. Annuler ne marche que si rien n'a changé depuis ; sinon le Journal le dit.
+- Secrets : `Reglages(secrets=…)` ; aucune route ne rend une valeur de secret ni une adresse privée (un test parcourt toutes les routes GET). Les routes d'écriture de l'écran refusent une origine étrangère (403).
+- Réglages : une valeur refusée n'écrit rien et nomme le champ ; chaque réglage change en un seul geste vérifié, journalisé, annulable.
+- Reprise de l'ancien historique : une limite de date, posée une seule fois au premier démarrage de la 0.31 et gardée en base, écarte les corrections faites après (elles sont déjà au Journal : sans cela, « retirer, annuler, retirer » aurait été repris en double). Annuler une correction n'échoue plus si Immich ne répond pas à la relecture du chemin (noté au journal technique).
+- La copie de nuit prend `journal.db` (socle 0.17.2). Le contrôle des boutons est celui du socle 0.17.2.
+- Connexion › Chambre noire : elle est interrogée dès que le jeton commun est posé, même si le tag est réglé ici ; sans jeton commun, la phrase dit qu'elle n'est pas interrogée au lieu de « Répond ». Chambre noire en panne : « ne répond pas ».
+- Les phrases du Journal nomment la chambre comme Registre et Home Assistant : chambre « ami ».
+- Connexion : `GET /api/services` retirée (remplacée par les fiches du socle) ; une seule fiche Chambre noire. Le dossier de données est vérifié au démarrage et toutes les heures ; s'il refuse l'écriture, À traiter le dit.
+- Lecture seule (`MAISON_LECTURE_SEULE`) : les propositions des invités sont gardées mais pas envoyées à carnet.
+- Socle 0.17.2 diffusé (`app/maison.py`, `app/journal.py`, composants communs). Le `Dockerfile` copie `CHANGELOG.md` (journal des versions de l'écran) ; la CI lance aussi `pyflakes` et `tools/controle_boutons.py`.
+- Tests : 185 du serveur (dont `tests/test_charte_031.py`), 44 d'écran (22 sur PC et sur iPhone), 229 en tout, `controle_boutons.py` et `pyflakes` verts.
+- Non repris dans À traiter : les avis des invités (traités dans Chambre noire), les sillages en échec et les propositions qui attendent carnet. Chantier laissé : convertir les boutons de la page invité en composants du socle.
+- **Jamais essayé sur la vraie installation** : l'écran sur PC et iPhone réels, le Journal contre l'historique réel (reprise des anciennes corrections), le geste maintenu au doigt, la lecture du dossier de données sur le volume réel, la carte Chambre noire avec ses deux tags, À traiter lu par l'Anneau.
+
 ## 0.30.0 — 19 décembre 2026 (listes repliables)
 Demande de Julien du 19/12/2026 : toute liste vit dans un bloc qu'on peut replier, pour moins faire défiler. Ouverte au départ jusqu'à 5 éléments, repliée au-delà ; aucune mémoire de l'état. Socle 0.15.0 (`frontend/src/lib/components/Repliable.svelte`, copié tel quel, plus un `svelte-ignore state_referenced_locally` : l'état de départ est voulu).
 Listes passées dans `Repliable` (écran › liste) :

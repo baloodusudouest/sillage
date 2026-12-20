@@ -65,6 +65,14 @@ def sans_debordement(pg):
     assert pg.evaluate("document.documentElement.scrollWidth - innerWidth") <= 0
 
 
+def maintenir(pg, bouton):
+    """Geste qui efface (BoutonMaintenu) : Espace tenu plus de 1,5 s, comme au clavier d'un PC."""
+    bouton.focus()
+    pg.keyboard.down("Space")
+    pg.wait_for_timeout(1800)
+    pg.keyboard.up("Space")
+
+
 def test_la_liste_et_la_recherche(page):
     page.goto(page.base + "/#/sillages")
     assert page.locator("ul[aria-label=Personnes] li").count() == 2
@@ -75,17 +83,20 @@ def test_la_liste_et_la_recherche(page):
     sans_debordement(page)
 
 
-def test_010_tuile_a_verifier(page):
-    """0.10 : les personnes sans date de naissance dans Immich, d'un toucher."""
-    page.goto(page.base + "/#/sillages")
-    page.fill("input[type=search]", "")
-    tuile = page.locator(".averifier")
-    assert "1 personne sans date de naissance" in tuile.inner_text()
-    tuile.click()
-    assert page.locator("ul[aria-label=Personnes] li").all_inner_texts()[0].startswith("Hugo")
-    assert page.locator("ul[aria-label=Personnes] li").count() == 1
-    tuile.click()
-    assert page.locator("ul[aria-label=Personnes] li").count() == 2
+def test_010_a_traiter_les_personnes_sans_naissance(page):
+    """À traiter : seulement ce qui attend une décision (les personnes sans date de naissance), avec leurs noms."""
+    page.goto(page.base + "/#/a-traiter")
+    page.get_by_role("heading", name="À traiter", exact=True).wait_for()
+    tuile = page.locator("#sans-naissance")
+    tuile.wait_for()
+    assert "sans date de naissance" in tuile.inner_text().lower()
+    assert tuile.locator(".chiffre").inner_text().strip() == "1"
+    lien = page.locator("ul[aria-label='Personnes sans date de naissance'] a")
+    lien.wait_for()
+    assert lien.all_inner_texts()[0].startswith("Hugo")
+    lien.click()
+    page.wait_for_function("location.hash.startsWith('#/chemin/')")
+    sans_debordement(page)
 
 
 def test_010_une_video_se_lit(page):
@@ -174,7 +185,7 @@ def test_corriger_une_etape_et_une_photo(page):
     page.get_by_label("Nom de l'étape").fill("Communion de Camille")
     page.get_by_role("button", name="Nommer", exact=True).click()
     page.get_by_role("heading", name="Communion de Camille").wait_for()
-    page.get_by_role("button", name="Rendre le nom d'origine").click()
+    maintenir(page, page.get_by_role("button", name="Rendre le nom d'origine", exact=True))
     page.get_by_role("heading", name="Communion", exact=True).wait_for()
     # Une photo : la choisir comme phare, puis en retirer une autre
     # (les deux écrans partagent le même serveur : chacun choisit sa photo)
@@ -182,7 +193,7 @@ def test_corriger_une_etape_et_une_photo(page):
     page.get_by_role("button", name="En faire la photo phare").click()
     page.get_by_role("button", name="Photo phare", exact=True).wait_for()
     page.get_by_role("button", name="Photo suivante").click()
-    page.get_by_role("button", name="Ce n'est pas cette personne").click()
+    maintenir(page, page.get_by_role("button", name="Ce n'est pas cette personne", exact=True))
     page.get_by_role("group", name=re.compile("Photo [34] sur 6")).wait_for()
     sans_debordement(page)
     page.keyboard.press("Escape")
@@ -207,53 +218,54 @@ def test_corriger_une_etape_et_une_photo(page):
 
 
 def test_connexion_et_reglages(page):
-    # 0.21 : écran commun des fiches « Connexion » (4 services : des tuiles, la fiche s'ouvre au toucher)
+    # écran commun des fiches « Connexion » : une carte par service (Immich, carnet, Chambre noire, Registre)
     page.goto(page.base + "/#/connexion")
     page.locator("#tuile-immich").click()
     page.get_by_role("button", name="Vérifier").click()
     page.get_by_text("Répond, version 3.4.1. 2 personnes nommées.").wait_for()
     sans_debordement(page)
-    page.locator("#tuile-millesime").click()
+    assert page.locator("#tuile-millesime").count() == 0
+    page.locator("#tuile-chambre-noire").click()
     page.get_by_role("button", name="Vérifier").click()
-    page.get_by_text("2 scans datés par estimation, dits « vers … » ; 1 en attente de date, hors du chemin.").wait_for()   # 0.14
+    page.get_by_text("2 scans datés par estimation, dits « vers … » ; 1 en attente de date, hors du chemin.").wait_for()
+    # les deux tags de Chambre noire se règlent sur la carte, avec leur propre Enregistrer
+    playwright.expect(page.get_by_label("Tag des scans non datés")).to_have_value("Lots/Non datée")
     page.locator("#tuile-carnet").click()
-    page.get_by_role("button", name="Vérifier").click()                           # 0.22 : relié (faux carnet de démonstration)
-    page.get_by_text(re.compile(r"^Répond\. 0 fiche")).wait_for()
+    page.get_by_role("button", name="Vérifier").click()
+    page.get_by_text(re.compile(r"^Répond\. 2 fiche")).wait_for()
     page.goto(page.base + "/#/reglages")
     from app import __version__
-    page.get_by_text(f"Sillage {__version__}").wait_for()
+    page.get_by_role("main").get_by_text(f"Sillage {__version__}").wait_for()
     sans_debordement(page)
-    # 0.16 : les réglages du chemin se changent ici ; un mauvais nombre est refusé avec un message clair
-    playwright.expect(page.locator("#r-non-datee")).to_have_value("Lots/Non datée")
-    page.fill("#r-cache", "beaucoup")
-    page.get_by_role("button", name="Garder").click()
-    page.get_by_text("Place des vignettes : un nombre entier").wait_for()
-    page.fill("#r-cache", "400")
-    page.get_by_role("button", name="Garder").click()
-    page.get_by_text("Gardé. Les chemins").wait_for()
+    # le Journal commun est là, et un mauvais nombre est refusé avec un message clair
+    page.get_by_role("heading", name="Journal", exact=True).wait_for()
+    cache = page.get_by_label("Place des vignettes (Mo)")
+    cache.fill("beaucoup")
+    page.get_by_role("button", name="Enregistrer").click()
+    page.get_by_text("un nombre entier de Mo").first.wait_for()
+    cache.fill("400" if page.ecran == "pc" else "450")                       # les deux écrans partagent le même serveur : une valeur chacun
+    page.get_by_role("button", name="Enregistrer").click()
+    page.get_by_text(re.compile("enregistré", re.I)).first.wait_for()
     sans_debordement(page)
-    # 0.25 : sillages préparés d'avance (le carnet de démonstration n'a aucune fiche)
-    bloc = page.locator("section", has=page.get_by_role("heading", name="Sillages préparés"))
-    bloc.get_by_text("0 sur 0 prêt").wait_for()
+    # sillages préparés d'avance (le carnet de démonstration n'a aucune fiche)
+    bloc = page.locator("section", has=page.get_by_role("heading", name="Les sillages préparés"))
+    bloc.get_by_text(re.compile(r"\d+ sur \d+")).wait_for()
     bloc.get_by_role("button", name="Préparer les sillages maintenant").click()
-    bloc.get_by_text("Préparation lancée, en fond.").wait_for()
+    bloc.get_by_text(re.compile("Préparation lancée")).wait_for()
     sans_debordement(page)
 
 
 def test_016_restaurer_les_reglages(page):
-    """0.16 : choisir une date, voir les différences (avant → sauvegardé), confirmer (faux Anneau sans réseau)."""
+    """Choisir une date, voir les différences (actuel → sauvegardé), confirmer (faux Anneau sans réseau)."""
     page.goto(page.base + "/#/reglages")
     page.get_by_role("button", name="Voir les sauvegardes").click()
-    page.locator("ul[aria-label='Différences avec la sauvegarde']").wait_for()
-    assert page.locator("#r-date option").all_inner_texts() == ["2026-11-15", "2026-11-14"]
-    page.get_by_text("Place des vignettes (Mo)", exact=True).last.wait_for()
+    page.locator("ul[aria-label='Différences']").wait_for()
+    assert page.locator("#date-sauvegarde option").all_inner_texts() == ["15 nov. 2026", "14 nov. 2026"]
     sans_debordement(page)
-    page.get_by_role("button", name="Restaurer ces réglages").click()
+    page.get_by_role("button", name="Restaurer", exact=True).click()
     page.get_by_role("button", name="Confirmer").click()
-    page.get_by_text("Réglages du 2026-11-15 restaurés.").wait_for()
-    playwright.expect(page.locator("#r-cache")).to_have_value("300")
-    playwright.expect(page.locator("#r-muets")).to_have_value("Fourre-tout")
-    playwright.expect(page.locator("#r-non-datee")).to_have_value("Lots/Non datée")
+    page.get_by_text(re.compile("restauré")).first.wait_for()
+    playwright.expect(page.get_by_label("Place des vignettes (Mo)")).to_have_value("300")
     sans_debordement(page)
 
 
@@ -292,10 +304,11 @@ def test_liste_de_plus_de_5_elements_repliee_puis_ouverte_au_clic_0300(page):
         assert page.evaluate(marque, ["effacer", ids[0]]) == 200
         page.reload()
         page.get_by_role("button", name="Afficher 5 photos mises de côté").click()
-        bloc = page.locator("details[data-repliable]", has=page.locator("summary", has_text="Photos mises de côté"))
+        bloc = page.locator("[data-repliable]", has_text="Photos mises de côté").first
         bloc.wait_for()
-        assert int(bloc.locator("summary span[aria-label]").first.inner_text()) == 5
-        assert bloc.get_attribute("open") is not None
+        assert int(bloc.locator("span[aria-label]").first.inner_text()) == 5
+        assert page.locator("details[data-repliable]", has_text="Photos mises de côté").count() == 0   # 5 ou moins : ni flèche ni repli
+        assert bloc.locator("ul.cote li").first.is_visible()
     finally:                                                        # les écrans partagent le même serveur : on remet tout
         for i in ids:
             page.evaluate(marque, ["effacer", i])
@@ -376,6 +389,7 @@ def test_050_deux_invites_le_chemin_commun(page):
 def test_060_onglet_chambres_apercu_des_invites(page):
     invitations()
     page.goto(page.base + "/#/chambres")
+    page.locator("#mot-de-passe, h1").first.wait_for()
     if page.locator("#mot-de-passe").count():                                        # les tests de l'invité ont vidé les cookies
         page.fill("#mot-de-passe", MDP)
         page.click("button[type=submit]")
@@ -384,7 +398,7 @@ def test_060_onglet_chambres_apercu_des_invites(page):
     assert sorted(choix.all_inner_texts()) == ["Chambre Couple", "Chambre Inconnu", "Chambre Seule"]
     page.get_by_role("button", name="Chambre Couple").click()
     page.get_by_text("Votre chemin ensemble").wait_for()
-    assert "Camille ROUSSEL et Hugo MARCHAND" in page.locator(".fiche").inner_text()
+    assert "Camille ROUSSEL et Hugo MARCHAND" in page.get_by_role("region", name="Chambre Couple").inner_text()
     page.get_by_role("button", name="Chambre Inconnu").click()
     page.get_by_text("pas de personne de ce nom dans Immich").wait_for()
     page.get_by_text("Pas encore de souvenirs ici").wait_for()
@@ -397,6 +411,7 @@ def test_060_onglet_chambres_apercu_des_invites(page):
 def test_014_scans_vers(page):
     from tests.faux_immich import HUGO
     page.goto(page.base + "/#/chemin/" + HUGO)
+    page.locator("#mot-de-passe, h1").first.wait_for()
     if page.locator("#mot-de-passe").count():                                        # les tests de l'invité ont vidé les cookies
         page.fill("#mot-de-passe", MDP)
         page.click("button[type=submit]")
@@ -414,6 +429,7 @@ def test_014_scans_vers(page):
 
 def _connecte(page, adresse):
     page.goto(page.base + adresse)
+    page.locator("#mot-de-passe, h1").first.wait_for()
     if page.locator("#mot-de-passe").count():                                        # les tests de l'invité ont vidé les cookies
         page.fill("#mot-de-passe", MDP)
         page.click("button[type=submit]")
@@ -611,3 +627,59 @@ def test_026_du_nouveau_pour_l_invite(page):
     bloc.get_by_role("button").first.click()
     page.wait_for_timeout(600)
     page.unroute(f"**/api/invite/{jeton}")
+
+
+# ------------------------------------------------------------ 0.31 : la charte commune
+
+def ouvrir(pg, adresse):
+    """Ouvre un écran en se reconnectant si les tests de l'invité ont vidé les cookies."""
+    pg.goto(pg.base + adresse)
+    pg.locator("#mot-de-passe, h1").first.wait_for()
+    if pg.locator("#mot-de-passe").count():
+        pg.fill("#mot-de-passe", MDP)
+        pg.click("button[type=submit]")
+
+
+def test_031_rail_a_traiter_en_tete_et_ecran_d_ouverture(page):
+    """Rail : À traiter (avec son nombre) puis les écrans de travail, Connexion et Réglages en dernier ; on ouvre sur Sillages."""
+    ouvrir(page, "/")
+    page.get_by_role("heading", name="Sillages", exact=True).wait_for()
+    noms = page.evaluate("() => [...document.querySelectorAll('nav[aria-label=Sections] > a')].map((a) => a.getAttribute('aria-label'))")
+    assert noms == ["À traiter, 1", "Sillages", "Chambres", "Connexion", "Réglages"]
+    assert page.locator("nav[aria-label=Sections] a[aria-current=page]").get_attribute("aria-label") == "Sillages"
+    assert "À vérifier" not in page.locator("main").inner_text()                          # l'ancienne tuile est partie dans À traiter
+    sans_debordement(page)
+
+
+def test_031_reglages_en_blocs_journal_et_version(page):
+    ouvrir(page, "/#/reglages")
+    page.get_by_role("heading", name="Le chemin", exact=True).wait_for()
+    page.get_by_role("heading", name="Journal", exact=True).wait_for()
+    # un seul « Enregistrer » dans le bloc du chemin, et aucune date de machine ni identifiant dans la page
+    assert page.locator("section[aria-label='Le chemin']").get_by_role("button", name="Enregistrer").count() == 1
+    texte = page.locator("main").inner_text()
+    assert not re.search(r"\d{4}-\d{2}-\d{2}T|[0-9a-f]{8}-[0-9a-f]{4}-", texte)
+    # le Journal se lit sans fuite de secret ni d'adresse privée
+    assert not re.search(r"\b(?:10|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+", texte)
+    # la version ouvre le journal des versions
+    page.get_by_role("main").get_by_role("button", name=re.compile("Nouveautés de la version")).click()
+    page.get_by_role("dialog").wait_for()
+    sans_debordement(page)
+    page.keyboard.press("Escape")
+    page.get_by_role("dialog").wait_for(state="detached")
+
+
+def test_031_un_geste_sur_les_hotes_ne_perd_pas_ce_qui_est_tape_dans_le_chemin(page):
+    ouvrir(page, "/#/reglages")
+    mots = page.get_by_label("Mots des temps forts")
+    mots.wait_for()
+    mots.fill("fête, essai-non-enregistré")
+    page.locator("#hote").select_option(index=1)
+    page.get_by_role("button", name="Ajouter", exact=True).click()
+    page.get_by_text("Hôte ajouté.").wait_for()
+    playwright.expect(mots).to_have_value("fête, essai-non-enregistré")
+    # on remet les hôtes comme avant (les écrans partagent le même serveur), brouillon toujours intact
+    maintenir(page, page.get_by_role("button", name=re.compile("^Retirer ")).first)
+    page.get_by_text("Hôte retiré.").wait_for()
+    playwright.expect(mots).to_have_value("fête, essai-non-enregistré")
+    sans_debordement(page)

@@ -35,6 +35,11 @@ VARIABLES = {
 }
 
 
+# 0.31 (charte § 3.9) : Sillage n'a aucun réglage d'usage secret (les clés et jetons sont des variables de la stack, jamais
+# des réglages) ; la déclaration est explicite pour que le contrôle commun le sache.
+REGLAGES_SECRETS: tuple[str, ...] = ()
+
+
 @dataclass(frozen=True)
 class Config:
     password: str
@@ -51,6 +56,10 @@ class Config:
     chambre_noire_url: str = CHAMBRE_NOIRE_URL
     attente_connexion: bool = True   # délai anti-essais ; coupé dans les tests
     preparer_au_demarrage: bool = False   # 0.25 : sillages manquants préparés au démarrage (vrai en service, coupé dans les tests)
+    lecture_seule: bool = False      # 0.31 : MAISON_LECTURE_SEULE : rien n'est envoyé à carnet (propositions des invités gardées en attente)
+    origine_lecture_seule: str = ""  # 0.31 : « maison » (MAISON_LECTURE_SEULE) ou « » (la seule variable lue : Sillage n'a pas la sienne)
+    changelog: Path | None = None    # 0.31 : CHANGELOG.md lu par /api/changelog ; None = celui de l'image (main.CHANGELOG)
+    synchrone: bool = False          # 0.31 : tests : la reprise de l'ancien historique se fait avant la première requête
 
 
 def charger() -> Config:
@@ -72,4 +81,6 @@ def charger() -> Config:
         porte_ha_sejours=os.environ.get("SILLAGE_PORTE_HA_SEJOURS", "").strip().lower() in ("oui", "1", "true", "vrai"),
         heure_frises=int(h) % 24 if (h := (os.environ.get("SILLAGE_HEURE_FRISES") or "2").strip()).isdigit() else 2,
         preparer_au_demarrage=True,
+        lecture_seule=maison.lecture_seule(),                              # 0.31 : MAISON_LECTURE_SEULE seul (pas de variable propre à Sillage)
+        origine_lecture_seule=maison.origine_lecture_seule(),
     )

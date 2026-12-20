@@ -1,6 +1,6 @@
 <script>
   // 0.17 : « Pas la bonne année ? » sous une photo de l'invité (chemin, album, « Aidez-moi à dater »).
-  // L'avis part à Sillage (jamais dans Immich) ; Millésime le lit, Julien décide. La photo est nommée par son
+  // L'avis part à Sillage (jamais dans Immich) ; Chambre noire le lit, Julien décide. La photo est nommée par son
   // identifiant propre à Sillage (opaque), jamais par celui d'Immich.
   //   jeton : l'invitation ; photo : l'identifiant opaque ; annee : l'année où la photo est placée (null : pas encore datée)
   //   avis : l'état de l'avis de l'invité ({ etat: 'signale', annee, environ, mot } ou { etat: 'regardee' }) ou rien
@@ -97,7 +97,7 @@
 </div>
 
 <style>
-  .signaler { font-size: 0.85rem; }
+  .signaler { font-size: var(--text-secondaire); }
   .discret { min-height: 2.75rem; padding: 0 0.1rem; border: 0; background: none; color: var(--muted-foreground);
     font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent);
     text-underline-offset: 3px; text-align: left; cursor: pointer; }
@@ -105,7 +105,7 @@
   .marque { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.75rem; margin: 0; }
   .pastille { display: inline-flex; align-items: center; min-height: 1.75rem; padding: 0 0.6rem; border-radius: 999px;
     background: color-mix(in srgb, var(--app) 18%, transparent); border: 1px solid color-mix(in srgb, var(--app) 50%, transparent);
-    color: var(--foreground); font-weight: 600; font-size: 0.8rem; }
+    color: var(--foreground); font-weight: 600; font-size: var(--text-secondaire); }
   .merci { color: var(--valide, var(--app)); }
   .regardee { margin: 0.35rem 0 0; color: var(--muted-foreground); font-style: italic; }
   .formulaire { display: grid; gap: 0.4rem; margin-top: 0.25rem; padding: 0.75rem; border-radius: 0.9rem;
@@ -114,7 +114,7 @@
   .champ { font-weight: 600; }
   .ligne { display: flex; align-items: center; gap: 0.9rem; flex-wrap: wrap; }
   .formulaire input[type='text'] { min-height: 2.75rem; width: 100%; padding: 0 0.75rem; border-radius: 0.6rem;
-    border: 1px solid var(--input); background: var(--background); color: var(--foreground); font: inherit; font-size: 1rem; }
+    border: 1px solid var(--input); background: var(--background); color: var(--foreground); font: inherit; font-size: var(--text-courant); }
   .formulaire input.annee { width: 6.5rem; font-variant-numeric: tabular-nums; }
   .formulaire input:focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
   .environ { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; cursor: pointer; }

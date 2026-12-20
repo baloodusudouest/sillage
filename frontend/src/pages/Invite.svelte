@@ -133,7 +133,7 @@
   {#if erreur}
     <div class="accueil" role="alert"><h1 class="plume">Sillage</h1><p>{erreur}</p></div>
   {:else if !d}
-    <p class="text-sm text-muted-foreground" role="status">Un instant…</p>
+    <p class="text-secondaire text-muted-foreground" role="status">Un instant…</p>
   {:else if d.accueil}
     <div class="accueil">
       <h1 class="plume">Bienvenue{d.invites.length ? ' ' + prenoms(d.invites) : ''}</h1>
@@ -255,10 +255,10 @@
 
 <style>
   .neuf { margin: 0 0 1.5rem; padding: 1rem 1.1rem; border: 1px solid var(--border); border-left: 4px solid var(--app); border-radius: 1rem; background: var(--card); }
-  .neuf h2 { font-size: 1.05rem; font-weight: 600; }
-  .neuf .depuis { margin-top: 0.15rem; font-size: 0.85rem; color: var(--muted-foreground); }
+  .neuf h2 { font-size: var(--text-courant); font-weight: 600; }
+  .neuf .depuis { margin-top: 0.15rem; font-size: var(--text-secondaire); color: var(--muted-foreground); }
   .neuf ul { display: grid; gap: 0.5rem; margin-top: 0.7rem; }
-  .neuf button { display: flex; gap: 0.7rem; align-items: center; width: 100%; text-align: left; font-size: 0.9rem; }
+  .neuf button { display: flex; gap: 0.7rem; align-items: center; width: 100%; text-align: left; font-size: var(--text-secondaire); }
   .neuf img { width: 3rem; height: 3rem; flex: none; border-radius: 0.6rem; object-fit: cover; background: var(--secondary); }
   .chemin { position: relative; --trait: 1.25rem; }
   .chemin::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--trait); width: 3px; margin-left: -1.5px; border-radius: 3px;
@@ -272,7 +272,7 @@
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
   section + section { margin-top: 2rem; }
   .chapitre { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; margin: 0 0 1rem; padding: 0.5rem 0 0.5rem calc(var(--trait) * 2 + 0.25rem); background: linear-gradient(var(--background) 70%, transparent); }
-  .chapitre span { font-size: 1.9rem; font-weight: 300; letter-spacing: -0.035em; line-height: 1; color: var(--app); }
+  .chapitre span { font-size: var(--text-titre); font-weight: 300; letter-spacing: -0.035em; line-height: 1; color: var(--app); }
   .etape { position: relative; padding-left: calc(var(--trait) * 2 + 0.25rem); min-width: 0; }
   .point { z-index: 1; position: absolute; left: var(--trait); top: 1.6rem; width: 0.7rem; height: 0.7rem; margin-left: -0.35rem; border-radius: 50%; background: var(--background); border: 2px solid var(--app); }
   .point { border-color: var(--qui, var(--app)); }
@@ -286,9 +286,9 @@
   .carte img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; background: var(--secondary); }
   .dit { display: grid; gap: 0.15rem; padding: 0.7rem 0.9rem 0.8rem; min-width: 0; }
   .dit strong { font-weight: 600; text-wrap: balance; }
-  .dit strong:global(.plume) { font-size: 2.3rem; padding-top: 0.1rem; }
-  .petite .dit strong:global(.plume) { font-size: 1.9rem; }
-  .dit small { font-size: 0.82rem; color: var(--muted-foreground); }
+  .dit strong:global(.plume) { font-size: var(--text-affiche); padding-top: 0.1rem; }
+  .petite .dit strong:global(.plume) { font-size: var(--text-titre); }
+  .dit small { font-size: var(--text-secondaire); color: var(--muted-foreground); }
   /* Une photo isolée, sans nom : une simple ligne sur le trait */
   .petite .carte { flex-direction: row; align-items: center; max-width: 22rem; border-radius: 0.9rem; }
   .petite .carte img { width: 4rem; flex: none; aspect-ratio: 1; }
@@ -309,18 +309,18 @@
     .etape.petite + .etape, .etape + .etape.petite { margin-top: 0.75rem; }
   }
   .onglets { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 1.25rem; }
-  .onglets button { min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 0.95rem; }
+  .onglets button { min-height: 2.75rem; padding: 0 1rem; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: var(--text-courant); }
   .onglets button[aria-pressed='true'] { background: var(--app); border-color: var(--app); color: var(--app-contraste); font-weight: 600; }
   /* 0.7 : une ligne, la légende, la bascule : la frise commence tout de suite (carte de chambre de 300 px) */
   .entete { display: grid; gap: 0.5rem; margin-bottom: 0.9rem; }
   .bouton-arbre { justify-self: start; display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0 1.1rem;
                   border-radius: 999px; border: 1px solid var(--app); background: transparent; color: var(--foreground); font: inherit;
-                  font-size: 0.95rem; cursor: pointer; }
+                  font-size: var(--text-courant); cursor: pointer; }
   .bouton-arbre:hover { background: color-mix(in oklab, var(--app) 18%, transparent); }
   .bouton-arbre svg { width: 1.15rem; height: 1.15rem; color: var(--app); }
   .accueil .bouton-arbre { justify-self: center; }
-  .entete h1 { margin: 0; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
-  .legende { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0; padding: 0; list-style: none; font-size: 0.92rem; }
+  .entete h1 { margin: 0; font-size: var(--text-secondaire); font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted-foreground); }
+  .legende { display: flex; flex-wrap: wrap; gap: 0.35rem 1rem; margin: 0; padding: 0; list-style: none; font-size: var(--text-secondaire); }
   .legende li { display: inline-flex; }
   .legende button { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.5rem; padding: 0 0.85rem; border-radius: 999px;
     border: 1px solid color-mix(in srgb, var(--qui) 45%, transparent); background: transparent; color: inherit; font: inherit; cursor: pointer; }
@@ -331,25 +331,25 @@
   .vide { margin: 1rem 0; opacity: 0.85; }
   .vide .lien { border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; padding: 0 0.25rem; min-height: 2.5rem; }
   .bascule { margin-bottom: 0.9rem; }
-  .bascule button { min-height: 2.25rem; font-size: 0.85rem; }
+  .bascule button { min-height: 2.25rem; font-size: var(--text-secondaire); }
   .colore .carte { border-left: 4px solid var(--qui); }
-  .qui { font-size: 0.72rem; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qui); }
+  .qui { font-size: var(--text-petit); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--qui); }
   .grand { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: calc(0.75rem + env(safe-area-inset-top)) 0.75rem calc(0.75rem + env(safe-area-inset-bottom)); }
   .grand .fond { position: absolute; inset: 0; border: 0; background: color-mix(in oklab, black 88%, transparent); cursor: zoom-out; }
   .grand figure { position: relative; margin: 0; display: grid; gap: 0.5rem; justify-items: center; max-width: 100%; max-height: 100%; pointer-events: none; }
   .grand figure { width: 100%; }
   .grand img { width: 100%; height: calc(100dvh - 7rem); object-fit: contain; }
   .grand figcaption { display: grid; justify-items: center; color: var(--foreground); text-align: center; }
-  .grand figcaption .plume { font-size: 2rem; color: var(--app); }
+  .grand figcaption .plume { font-size: var(--text-titre); color: var(--app); }
   .grand small { color: var(--muted-foreground); }
   /* 0.17 : « Pas la bonne année ? » sous la photo ; une photo isolée garde sa ligne, le bouton passe dessous */
   .sig { padding: 0 0.9rem 0.35rem; }
   .petite .carte { flex-wrap: wrap; }
   .petite .sig { flex-basis: 100%; padding-top: 0; }
-  .merci { margin: 0.25rem 0 0; font-size: 0.92rem; color: var(--valide, var(--app)); }
+  .merci { margin: 0.25rem 0 0; font-size: var(--text-secondaire); color: var(--valide, var(--app)); }
   .aidez { margin-top: 3rem; padding-top: 1.5rem; border-top: 1px solid var(--border); }
-  .aidez h2 { margin: 0 0 0.35rem; font-size: 1.35rem; font-weight: 400; letter-spacing: -0.01em; color: var(--app); }
-  .aidez > p { margin: 0 0 1rem; max-width: 46ch; color: var(--muted-foreground); font-size: 0.92rem; }
+  .aidez h2 { margin: 0 0 0.35rem; font-size: var(--text-intertitre); font-weight: 400; letter-spacing: -0.01em; color: var(--app); }
+  .aidez > p { margin: 0 0 1rem; max-width: 46ch; color: var(--muted-foreground); font-size: var(--text-secondaire); }
   .aidez ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem 0.75rem; grid-template-columns: repeat(auto-fill, minmax(min(44vw, 11rem), 1fr)); }
   .aidez li { min-width: 0; }
   .aidez li:has(:global(form)) { grid-column: 1 / -1; }   /* le formulaire ouvert prend toute la ligne (iPhone : deux colonnes) */
@@ -357,6 +357,6 @@
   .aidez .vignette img { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; }
   .aidez li.signalee .vignette { outline: 2px solid color-mix(in srgb, var(--app) 70%, transparent); outline-offset: 2px; }
   .accueil { min-height: 40dvh; display: grid; place-content: center; gap: 0.75rem; text-align: center; padding: 2rem 1rem; }
-  .accueil h1 { font-size: 3.4rem; margin: 0; }
+  .accueil h1 { font-size: var(--text-affiche); margin: 0; }
   .accueil p { margin: 0; max-width: 34ch; color: var(--muted-foreground); }
 </style>

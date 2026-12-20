@@ -21,9 +21,9 @@ def connecter(c):
 
 RACINE = Path(__file__).resolve().parent.parent
 CLE = "cle-anneau-de-test-1234567890"
-IDS = ["immich", "carnet", "millesime", "chambre-noire", "registre"]
+IDS = ["immich", "carnet", "chambre-noire", "registre"]
 CHAMPS = {"id", "nom", "genre", "cible", "etat", "lit", "ecrit", "reglage", "detail", "verifie_le", "guide",
-          "derniere_ecriture", "gestes"}
+          "derniere_ecriture", "gestes", "importe_le", "contenu", "reglages"}
 
 
 def test_forme_du_contrat_3(client):
@@ -60,7 +60,7 @@ def test_verifier_inconnu_et_pas_relie(client):
 
 
 def test_copies_communes_non_retouchees():
-    assert maison.CONTRAT == 3 and maison.VERSION_SOCLE == "0.11.1"
+    assert maison.CONTRAT == 3 and maison.VERSION_SOCLE == "0.17.2"
     assert maison.empreinte_calculee() == maison.empreinte_ecrite()
     for nom in maison.FICHIERS_INTERFACE:
         ecrite, calculee = maison.empreinte_interface(RACINE / "frontend" / "src" / "lib" / "services" / nom)
@@ -80,15 +80,19 @@ def test_verifier_immich_ne_fait_que_lire(monde):
     assert len(faux.demandes) == 1 and faux.demandes[0][0] == "GET" and faux.demandes[0][1].endswith("/server/version")
 
 
-def test_verifier_les_scans_de_millesime(monde):
-    """Sillage 0.21 : la fiche « Scans de Millésime » lit la liste des tags ; tag des non datées introuvable : ne répond pas."""
+def test_une_seule_fiche_chambre_noire_avec_ses_deux_tags(monde):
+    """0.31 : « Scans de Millésime » (fondu dans Chambre noire le 18/12/2026) n'a plus de fiche : Chambre noire porte les deux
+    réglages de tags (reglages_lien) ; la fiche lit la liste des tags et dit si celui des non datées est introuvable."""
     c, faux = monde
     connecter(c)
-    fiche = c.post("/api/maison/services/millesime/verifier").json()
-    assert fiche["etat"] == "repond" and fiche["genre"] == "maison" and fiche["cible"] == "millesime"
+    fiches = c.get("/api/maison/services").json()["services"]
+    assert [f["nom"] for f in fiches].count("Chambre noire") == 1 and not any("Millésime" in f["nom"] for f in fiches)
+    cn = next(f for f in fiches if f["id"] == "chambre-noire")
+    assert [r["cle"] for r in cn["reglages"]] == ["tag_estimee", "tag_non_datee"]
+    fiche = c.post("/api/maison/services/chambre-noire/verifier").json()
+    assert fiche["etat"] == "repond" and fiche["genre"] == "maison" and fiche["cible"] == "chambre-noire"
     assert all(m == "GET" for m, _ in faux.demandes)
-    c2 = c.put("/api/reglages", json={"tag_non_datee": "Lots/Absent"})
-    assert c2.status_code == 200
+    assert c.put("/api/reglages", json={"tag_non_datee": "Lots/Absent"}).status_code == 200
     main.SERVICES._dernier.clear()                    # passer la limite des 30 s
-    fiche = c.post("/api/maison/services/millesime/verifier").json()
+    fiche = c.post("/api/maison/services/chambre-noire/verifier").json()
     assert fiche["etat"] == "ne_repond_pas" and "introuvable" in fiche["detail"]
