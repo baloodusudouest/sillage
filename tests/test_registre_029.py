@@ -4,7 +4,7 @@ Immich. Personnes et photos inventées."""
 from __future__ import annotations
 
 import sqlite3
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 import pytest
 
@@ -42,8 +42,9 @@ def j(n: int) -> str:
 
 
 def instant(nom, utc, **plus):
-    """Une photo inventée prise à cet instant UTC (fileCreatedAt), comme Immich."""
-    return photo(nom, utc[:19], fileCreatedAt=utc, **plus)
+    """Une photo inventée prise à cet instant UTC (fileCreatedAt) à Paris, comme Immich : localDateTime est l'heure du mur."""
+    local = datetime.fromisoformat(utc.replace("Z", "+00:00")).astimezone(main.calcul.PARIS)
+    return photo(nom, f"{local:%Y-%m-%dT%H:%M:%S}", fileCreatedAt=utc, **plus)
 
 
 # Séjour d'été (Paris = UTC+2) du 10 au 12 juin 2026, départ inclus

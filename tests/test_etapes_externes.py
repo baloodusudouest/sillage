@@ -52,7 +52,7 @@ def test_0_20_etapes_nommees_les_plus_fournies_d_abord(monde, porte):
     assert {(m, ch) for m, ch in faux.demandes if m != "GET"} <= {("POST", "/search/metadata")}
 
 
-def test_0_20_corrections_de_julien_suivies(monde, c, porte):
+def test_0_20_corrections_du_proprietaire_suivies(monde, c, porte):
     client, _ = monde
     c.get(f"/api/chemin/{CAMILLE}")
     marque(c, sorte="titre", poser=ident("plage"), valeur="Été à la mer")          # nommée à la main : rendue

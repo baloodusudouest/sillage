@@ -50,7 +50,7 @@ def test_signaler_une_photo_de_sa_vue(monde):
     r = signaler(client, jeton, phare, annee=1986, environ=True, mot="  baptême\nde Léa  ")
     assert r.status_code == 200, r.text
     j = r.json()
-    assert j["message"] == "Merci, c'est transmis à Julien" and j["photos_redatees"] == 0
+    assert j["message"] == "Merci, c'est transmis." and j["photos_redatees"] == 0
     assert j["signalements"] == {phare: {"etat": "signale", "annee": 1986, "environ": True, "mot": "baptême de Léa"}}
     vue = client.get(f"/api/invite/{jeton}")
     assert vue.json()["signalements"][phare]["etat"] == "signale"
@@ -104,7 +104,7 @@ def test_limite_de_100_avis_en_attente(monde):
         assert base.signaler(jeton, f"photo-inventee-{i}", 1990, False, "", None, ["Camille"], [CAMILLE], 100)
     assert signaler(client, jeton, op(jeton, "bapteme2")).status_code == 200            # le 100e passe
     r = signaler(client, jeton, op(jeton, "plage"))
-    assert r.status_code == 429 and r.json()["detail"] == "Julien a déjà beaucoup de photos à regarder : revenez un peu plus tard."
+    assert r.status_code == 429 and r.json()["detail"] == "Il y a déjà beaucoup de photos à regarder : revenez un peu plus tard."
     assert signaler(client, jeton, op(jeton, "bapteme2"), annee=1987).status_code == 200   # remplacer reste permis
     client.delete(f"/api/invite/{jeton}/signalement/{op(jeton, 'bapteme2')}")
     assert signaler(client, jeton, op(jeton, "plage")).status_code == 200               # une place s'est libérée
@@ -227,7 +227,7 @@ def test_aidez_moi_a_dater(monde, c, porte):
     main.ETAT["reglages"].changer({"tag_non_datee": "Lots/Non datée"})
     main.ETAT["reperes"] = None
     c.get(f"/api/chemin/{CAMILLE}")
-    marque(c, sorte="retiree", poser=ident("lot00"))                           # écartée par Julien : pas proposée
+    marque(c, sorte="retiree", poser=ident("lot00"))                           # écartée par le propriétaire : pas proposée
     jeton = inviter(client)
     v = client.get(f"/api/invite/{jeton}")
     aidez = [p["id"] for p in v.json()["aidez"]]

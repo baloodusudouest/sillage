@@ -1,4 +1,4 @@
-"""0.26 : « Quoi de neuf » dans les sillages : pour Julien (30 jours), pour les invités (depuis leur séjour précédent)
+"""0.26 : « Quoi de neuf » dans les sillages : pour le propriétaire (30 jours), pour les invités (depuis leur séjour précédent)
 et pour La Récidive de la Gazette (GET /externe/nouveautes). Personnes, photos et jetons inventés."""
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def _entrer(client):
     assert client.post("/api/connexion", json={"mot_de_passe": main.ETAT["cfg"].password}).status_code == 200
 
 
-def test_quoi_de_neuf_de_julien(monde, monkeypatch):
+def test_quoi_de_neuf_du_proprietaire(monde, monkeypatch):
     client, faux_ = monde
     _entrer(client)
     monkeypatch.setattr(main, "PAUSE_SILLAGES", 0)

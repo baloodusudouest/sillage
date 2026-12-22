@@ -1,5 +1,5 @@
 <script>
-  // « À traiter » : seulement ce qui attend une décision de Julien (format.md § 1). Lu sur GET /api/maison/a-traiter (le même
+  // « À traiter » : seulement ce qui attend une décision du propriétaire (format.md § 1). Lu sur GET /api/maison/a-traiter (le même
   // calcul que celui de l'Anneau). Deux tuiles possibles :
   //  - « Sans date de naissance » : les personnes dont l'âge ne se calcule pas (leur chemin est rangé par année) ; la date se
   //    met sur leur fiche dans Immich. Les noms viennent de GET /api/a-traiter (l'Anneau n'en lit que le nombre) ;

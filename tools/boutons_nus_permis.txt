@@ -4,5 +4,5 @@
 # ces quatre fichiers aux composants communs et vider cette liste.
 pages/Invite.svelte  # page plein écran des invités (jeton, sans rail ni mot de passe) : boutons en verre sur les photos ; seulement vue par les invités
 lib/Signaler.svelte  # « Pas la bonne année ? », formulaire posé sur une photo de la page des invités ; seulement vu par les invités
-lib/Album.svelte  # visionneuse d'album plein écran : ouverte aussi depuis les écrans de Julien (Chemin, étape) en plus de la page des invités ; boutons en verre sur la photo
-lib/Arbre.svelte  # arbre 3D plein écran (canevas WebGL) : ouvert aussi depuis les écrans de Julien (Chemin) en plus de la page des invités ; boutons en verre sur la scène
+lib/Album.svelte  # visionneuse d'album plein écran : ouverte aussi depuis les écrans du propriétaire (Chemin, étape) en plus de la page des invités ; boutons en verre sur la photo
+lib/Arbre.svelte  # arbre 3D plein écran (canevas WebGL) : ouvert aussi depuis les écrans du propriétaire (Chemin) en plus de la page des invités ; boutons en verre sur la scène

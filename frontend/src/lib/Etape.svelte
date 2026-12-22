@@ -56,6 +56,7 @@
   <header>
     <div class="min-w-0">
       <h2 class={etape.nom ? 'plume text-affiche text-balance' : 'text-intertitre font-semibold text-balance'}>{titre}</h2>
+      {#if etape.sejour}<span class="sejour">Séjour</span>{/if}
       <p class="text-secondaire text-muted-foreground">{etape.nom ? quandDit(etape) + foisDit(etape) + ' · ' : ''}{ageDit(etape.age, etape.vers)}{etape.age != null ? ' · ' : ''}{etape.photos.length} photo{etape.photos.length > 1 ? 's' : ''}</p>
     </div>
     <div class="flex flex-none gap-2">
@@ -76,6 +77,11 @@
           <Button variant="outline" onclick={() => oncorrige?.({ sorte: 'masquee', effacer: ids })}>Remettre l'étape dans le chemin</Button>
         {:else}
           <Button variant="outline" onclick={() => oncorrige?.({ sorte: 'masquee', effacer: ids, poser: etape.phare })}>Masquer cette étape</Button>
+        {/if}
+        {#if etape.sejour}
+          <Button variant="outline" onclick={() => oncorrige?.({ sorte: 'hors_temps_forts', sejour: etape.sejour, retirer: !etape.hors_temps_forts })}>
+            {etape.hors_temps_forts ? 'Remettre dans les temps forts' : 'Retirer des temps forts'}
+          </Button>
         {/if}
         <span class="aide">Pour une photo : ouvre-la, les gestes sont en bas.</span>
       </div>
@@ -132,6 +138,7 @@
 </dialog>
 
 <style>
+  .sejour { display: inline-block; padding: 0 0.5rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; border: 1px solid var(--app); color: var(--app-texte); }
   .neuve { position: absolute; left: 0.25rem; bottom: 0.25rem; padding: 0 0.5rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; background: var(--app); color: var(--app-contraste); }
   .etape-ouverte { width: min(64rem, 100%); max-width: 100%; height: 100dvh; max-height: 100dvh; margin: 0 auto; padding: 0; border: 0; background: var(--background); color: var(--foreground); overflow-y: auto; }
   .etape-ouverte::backdrop { background: rgb(0 0 0 / 0.7); }
@@ -139,7 +146,6 @@
            padding: calc(1rem + env(safe-area-inset-top, 0px)) calc(4rem + env(safe-area-inset-right, 0px)) 0.75rem max(1rem, env(safe-area-inset-left, 0px)); background: var(--background); border-bottom: 1px solid var(--border); }
   /* Les boutons ronds sont des Button du socle : leur style passe par :global (le bouton est dessiné par le composant) */
   .etape-ouverte :global(.rond) { flex: none; border-radius: 50%; }
-  .etape-ouverte :global(.rond[aria-pressed='true']) { color: var(--app-texte); }
   .galerie { list-style: none; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr)); gap: 0.5rem;
              padding: 1rem max(1rem, env(safe-area-inset-right, 0px)) calc(1.5rem + env(safe-area-inset-bottom, 0px)) max(1rem, env(safe-area-inset-left, 0px)); }
   .galerie :global(.vignette) { position: relative; display: block; width: 100%; height: auto; padding: 0; overflow: hidden; border-color: transparent; border-radius: 0.5rem; }

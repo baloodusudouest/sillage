@@ -1,6 +1,6 @@
 <script>
   // 0.17 : « Pas la bonne année ? » sous une photo de l'invité (chemin, album, « Aidez-moi à dater »).
-  // L'avis part à Sillage (jamais dans Immich) ; Chambre noire le lit, Julien décide. La photo est nommée par son
+  // L'avis part à Sillage (jamais dans Immich) ; Chambre noire le lit, le propriétaire décide. La photo est nommée par son
   // identifiant propre à Sillage (opaque), jamais par celui d'Immich.
   //   jeton : l'invitation ; photo : l'identifiant opaque ; annee : l'année où la photo est placée (null : pas encore datée)
   //   avis : l'état de l'avis de l'invité ({ etat: 'signale', annee, environ, mot } ou { etat: 'regardee' }) ou rien
@@ -55,7 +55,7 @@
     const a = Number(vers.trim())
     if (!/^\d{4}$/.test(vers.trim()) || a < 1900 || a > maintenant) { erreur = `Une année entre 1900 et ${maintenant}, par exemple 1987.`; return }
     const j = await appel('POST', { annee: a, environ, mot: mot.trim() })
-    if (j) { ouvert = false; merci = j.message || 'Merci, c\'est transmis à Julien' }
+    if (j) { ouvert = false; merci = j.message || 'Merci, c\'est transmis.' }
   }
 
   async function retirer() {
@@ -91,7 +91,7 @@
     </p>
     {#if erreur}<p class="erreur" role="alert">{erreur}</p>{/if}
   {:else}
-    {#if avis?.etat === 'regardee'}<p class="regardee">Julien a regardé, la date reste.</p>{/if}
+    {#if avis?.etat === 'regardee'}<p class="regardee">Votre hôte a regardé, la date reste.</p>{/if}
     {#if !lecture}<button type="button" class="discret" onclick={ouvrir}>{libelle}</button>{/if}
   {/if}
 </div>

@@ -72,7 +72,7 @@ export function chemin(fam, a, b) {
     const etapes = []
     for (let x = b; x !== a; x = avant.get(x)[0]) etapes.unshift({ id: x, rel: avant.get(x)[1] })
     etapes.unshift({ id: a, rel: null })
-    // 0.23.2 (demande de Julien) : on remonte toujours par les parents, jamais « son frère » d'un coup :
+    // 0.23.2 (demande du propriétaire) : on remonte toujours par les parents, jamais « son frère » d'un coup :
     // un frère ou une sœur devient « sa mère, puis sa fille » quand l'arbre connaît un parent commun.
     for (let i = 1; i < etapes.length; i++) {
       if (etapes[i].rel !== 'frere') continue

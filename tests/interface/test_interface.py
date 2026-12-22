@@ -552,8 +552,8 @@ def test_022_arbre_de_l_invite_et_proposition(page):
     assert carte.get_by_role("link").count() == 0                                     # ni sillage, ni carnet, ni Immich
     carte.get_by_role("button", name="Proposer une correction").click()
     carte.get_by_label("La bonne date").fill("2016-05-02")
-    carte.get_by_role("button", name="Envoyer à Julien").click()
-    carte.get_by_text("Merci, c'est transmis à Julien").wait_for()
+    carte.get_by_role("button", name="Envoyer").click()
+    carte.get_by_text("Merci, c'est transmis.").wait_for()
     # « Lien avec… » aussi pour l'invité, sans les personnes non montrées
     page.get_by_role("button", name="Lien avec…").click()
     choix = page.locator(".panneau button > span:first-child").all_inner_texts()
@@ -683,3 +683,43 @@ def test_031_un_geste_sur_les_hotes_ne_perd_pas_ce_qui_est_tape_dans_le_chemin(p
     page.get_by_text("Hôte retiré.").wait_for()
     playwright.expect(mots).to_have_value("fête, essai-non-enregistré")
     sans_debordement(page)
+
+
+# ------------------------------------------------------------ 0.32 : un séjour, une étape de temps fort
+
+def test_032_l_etape_d_un_sejour_se_retire_des_temps_forts(page):
+    """Séjour inventé posé dans la base de démonstration (sur la randonnée de 2014, qui n'était pas un temps fort)."""
+    import json
+    import sqlite3
+    base_ = sqlite3.connect(DOSSIER["ui"] / "data" / "sillage.db")
+    with base_:
+        base_.execute("INSERT OR REPLACE INTO registre_sejours (id, version, chambre, arrivee, depart, etat, invites, recu_le)"
+                      " VALUES ('demo', 1, 'ami', '2014-08-10', '2014-08-12', 'termine', ?, '2026-01-01T00:00:00')",
+                      (json.dumps([{"nom": "Camille ROUSSEL", "immich_id": CAMILLE}]),))
+    try:
+        _connecte(page, "/#/sillages")
+        page.goto(page.base + "/#/chemin/" + CAMILLE)
+        carte = page.get_by_role("button", name="Séjour d’août 2014, 5 photos")
+        carte.click()                                             # visible parmi les temps forts
+        assert page.locator(".etape-ouverte .sejour").is_visible()
+        page.get_by_role("button", name="Corriger l'étape").click()
+        page.get_by_role("button", name="Retirer des temps forts").click()
+        page.get_by_role("button", name="Remettre dans les temps forts").wait_for()
+        sans_debordement(page)
+        assert page.locator(".etape-ouverte").evaluate("d => d.scrollWidth - d.clientWidth") <= 0
+        page.get_by_role("button", name="Fermer l'étape").click()
+        assert carte.count() == 0
+        page.get_by_role("button", name="Tout", exact=True).click()
+        carte.click()
+        page.get_by_role("button", name="Corriger l'étape").click()
+        page.get_by_role("button", name="Remettre dans les temps forts").click()
+        page.get_by_role("button", name="Retirer des temps forts").wait_for()
+        page.get_by_role("button", name="Fermer l'étape").click()
+        page.get_by_role("button", name="Temps forts", exact=True).click()
+        assert carte.is_visible()
+        sans_debordement(page)
+    finally:
+        with base_:
+            base_.execute("DELETE FROM registre_sejours WHERE id = 'demo'")
+            base_.execute("DELETE FROM marques WHERE empreinte = 'sejour:demo'")
+        base_.close()

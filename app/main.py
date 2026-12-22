@@ -50,7 +50,6 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Body, FastAPI, HTTPException, Query, Request
@@ -83,12 +82,12 @@ LIMITE_AVIS = 100                         # avis en attente par invitation au-de
 AIDEZ_MAX = 12                            # photos de « Aidez-moi à dater »
 MOT_MAX = 120                             # longueur du mot libre d'un avis
 GARDE_TRAITES = 90                        # jours pendant lesquels un avis traité reste avant d'être effacé
-REGARDEE_JOURS = 30                       # jours pendant lesquels l'invité lit « Julien a regardé, la date reste »
+REGARDEE_JOURS = 30                       # jours pendant lesquels l'invité lit « Votre hôte a regardé, la date reste. »
 ETAPES_MAX = 60                           # 0.20 : étapes rendues à la Gazette par /externe/personnes/…/etapes
-MERCI = "Merci, c'est transmis à Julien"
+MERCI = "Merci, c'est transmis."
 PROPOSITIONS_MAX = 20                     # 0.22 : propositions sur l'arbre par invitation (au-delà : 429)
 ARBRE_MOT_MAX = 300                       # 0.22 : longueur du mot d'une proposition sur l'arbre
-TROP = "Julien a déjà beaucoup de photos à regarder : revenez un peu plus tard."
+TROP = "Il y a déjà beaucoup de photos à regarder : revenez un peu plus tard."
 
 
 def adresse_immich(hote: str = "") -> str:
@@ -346,7 +345,7 @@ def changelog():
 
 # ================================================================ Journal commun (0.31, charte § 11)
 # Un seul historique, `journal.db`, routes du socle (GET /api/journal, POST /api/journal/{id}/annuler…). Une ligne par chose
-# faite, en phrase française complète, jamais un nom technique ni un secret. Origine : « ecran » (un geste de Julien),
+# faite, en phrase française complète, jamais un nom technique ni un secret. Origine : « ecran » (un geste du propriétaire),
 # « automatique » (la nuit, la préparation des sillages, les essais horaires), « externe » (un invité sur sa page, Registre,
 # Home Assistant, Chambre noire : /api/invite, /registre, /ha, /externe). Annulables, « seulement si inchangé » : les
 # réglages (hôtes compris), leur restauration, les corrections d'un chemin et « J'ai vu ». L'ancien registre des corrections
@@ -442,7 +441,8 @@ def _phrase_correction(sorte: str, avant: dict, apres: dict, valeur: str, nom: s
     textes = {"pas_elle": ("Photo écartée : ce n'est pas la bonne personne", "Photo remise dans le sillage"),
               "retiree": ("Photo retirée du chemin", "Photo remise dans le chemin"),
               "phare": ("Photo phare choisie pour une étape", "Photo phare d'une étape rendue à l'origine"),
-              "masquee": ("Étape masquée", "Étape remise dans le chemin")}
+              "masquee": ("Étape masquée", "Étape remise dans le chemin"),
+              "hors_temps_forts": ("Séjour retiré des temps forts", "Séjour remis dans les temps forts")}
     fait, defait = textes[sorte]
     return (fait if pose else defait) + pour + "."
 
@@ -788,25 +788,25 @@ def _empreinte(photos: list[dict]) -> str:
     return hashlib.sha256("\n".join(lignes).encode()).hexdigest()
 
 
-def _contexte(personne: str, photos: list[dict]) -> str:
+def _contexte(personne: str, photos: list[dict], sejours: list[dict]) -> str:
     """0.25 : le reste de ce qui change le sillage : réglages du calcul, repères de Millésime et de Chambre noire pour
     ses photos, corrections faites dans Sillage, version de Sillage."""
     estimees, non_datees = _reperes()
     ids = {p["id"] for p in photos}
     corps = {"v": __version__, "mots": list(_mots()), "muets": list(_muets()),
              "estimees": sorted([i, *estimees[i]] for i in ids & set(estimees)), "non_datees": sorted(ids & non_datees),
-             "marques": ETAT["base"].marques(personne)}
+             "marques": ETAT["base"].marques(personne), "sejours": sejours}
     return hashlib.sha256(json.dumps(corps, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 
-def _calcul_sur(personne: str, fiche: dict, photos: list[dict]) -> dict:
+def _calcul_sur(personne: str, fiche: dict, photos: list[dict], sejours: list[dict]) -> dict:
     estimees, non_datees = _reperes()
     return calcul.calculer(fiche, photos, _noms_d_albums, _mots(), ETAT["base"].marques(personne), _muets(),
-                           estimees=estimees, non_datees=non_datees)
+                           estimees=estimees, non_datees=non_datees, sejours=sejours)
 
 
 # ---------------------------------------------------------------- « Quoi de neuf » (0.26)
-NOUVEAUTES_JOURS = 30        # fenêtre de Julien
+NOUVEAUTES_JOURS = 30        # fenêtre du propriétaire
 NOUVEAUTES_MAX = 6           # étapes nommées une à une ; au-delà : « et n photos dans m autres étapes »
 
 
@@ -858,14 +858,14 @@ def _depuis_jours(jours: int) -> str:
     return (date.today() - timedelta(days=jours)).isoformat()
 
 
-def _depuis_julien() -> str:
-    """0.26.4 : 30 jours, ou depuis le dernier « J'ai vu » de Julien s'il est plus récent."""
+def _depuis_le_vu() -> str:
+    """0.26.4 : 30 jours, ou depuis le dernier « J'ai vu » du propriétaire s'il est plus récent."""
     return max(_depuis_jours(NOUVEAUTES_JOURS), ETAT["base"].reglage("nouveautes_vues_le", "") or "")
 
 
 def _recentes(ajouts: dict[str, str]) -> list[str]:
     """Les photos ajoutées à Immich depuis 30 jours (ou le dernier « J'ai vu ») : marquées « nouvelle » dans le chemin."""
-    d = _seuil(_depuis_julien())
+    d = _seuil(_depuis_le_vu())
     return sorted(i for i, j in ajouts.items() if j and j > d)
 
 
@@ -883,7 +883,8 @@ def _preparer_sillage(personne: str, fiche: dict, forcer: bool = False, recentes
     (toujours avec `forcer`). Rend (sillage, refait). L'ancien sillage n'est remplacé qu'une fois le nouveau calculé."""
     with _verrou_sillage(personne):
         photos = _lire_photos(personne, recentes=recentes)
-        empreinte, contexte = _empreinte(photos), _contexte(personne, photos)
+        sejours = ETAT["base"].sejours_de(personne)     # lus une fois : le contexte et le calcul voient les mêmes
+        empreinte, contexte = _empreinte(photos), _contexte(personne, photos, sejours)
         deja = ETAT["base"].sillage_pret(personne)
         # 0.26.5 : « nouveau » = entré dans le sillage. Première préparation : la date d'ajout à Immich ; ensuite, une
         # photo qui apparaît (envoyée, ou visage reconnu ou nommé plus tard dans Immich) prend l'heure où Sillage la voit
@@ -896,9 +897,9 @@ def _preparer_sillage(personne: str, fiche: dict, forcer: bool = False, recentes
         if deja and not forcer and deja["empreinte"] == empreinte and deja["contexte"] == contexte and not deja["erreur"] \
                 and (deja["ajouts"] or not ajouts):
             return {**deja["contenu"], "nouvelles": _recentes(deja["ajouts"])}, False
-        contenu = _calcul_sur(personne, fiche, photos)
+        contenu = _calcul_sur(personne, fiche, photos, sejours)
         connues = {p["id"]: p.get("checksum") or "" for p in photos if calcul.visible(p)}
-        if fiche.get("carnet"):                    # seules les personnes de carnet sont gardées (choix de Julien)
+        if fiche.get("carnet"):                    # seules les personnes de carnet sont gardées (choix du propriétaire)
             ETAT["base"].garder_sillage(personne, empreinte, contexte, contenu, connues, ajouts)
         return {**contenu, "nouvelles": _recentes(ajouts)}, True
 
@@ -924,9 +925,9 @@ def chemin(personne: str, request: Request, frais: bool = False):
 
 @app.get("/api/nouveautes")
 def nouveautes():
-    """0.26 : « Quoi de neuf » de Julien : les sillages préparés (personnes de carnet) qui ont des photos ajoutées à
+    """0.26 : « Quoi de neuf » du propriétaire : les sillages préparés (personnes de carnet) qui ont des photos ajoutées à
     Immich depuis 30 jours, les plus récents d'abord."""
-    depuis = _depuis_julien()
+    depuis = _depuis_le_vu()
     try:
         gens = _personnes()
     except Exception:
@@ -962,7 +963,7 @@ def nouveautes_vues():
 def nouveautes_externes(request: Request, personne: str = "", depuis: str = ""):
     """0.26, contrat 1 avec la Gazette (La Récidive) : les nouveautés du sillage d'une personne depuis un jour (la fin de
     son séjour précédent) : étapes {nom, annee, photos (nouvelles), nombre, nouvelle, retrouvee}, 6 au plus, puis le
-    reste résumé. Mêmes photos que la frise d'un invité seul (photos visibles, corrections de Julien comprises).
+    reste résumé. Mêmes photos que la frise d'un invité seul (photos visibles, corrections du propriétaire comprises).
     Personne inconnue : liste vide."""
     _porte_commune(request)
     if not JOUR.match(depuis):
@@ -1006,12 +1007,22 @@ def _apres_correction(personne: str) -> None:
 def marquer(personne: str, request: Request, corps: dict = Body(...)):
     """Une correction : « ce n'est pas elle », retirer une photo, choisir la photo phare, nommer ou masquer une étape.
     `effacer` : les photos dont on retire la marque ; `poser` : la photo qui la reçoit (aucune : on ne fait que retirer).
+    0.32 : « hors_temps_forts » ne vise pas une photo mais un séjour de la personne : `{sorte, sejour, retirer}`.
     Rien n'est écrit dans Immich."""
     if personne not in _personnes():
         raise HTTPException(404, "Personne inconnue de Sillage.")
     sorte, valeur = str(corps.get("sorte", "")), str(corps.get("valeur") or "").strip()[:200]
     if sorte not in SORTES:
         raise HTTPException(422, "Correction inconnue.")
+    if sorte == "hors_temps_forts":
+        rid, retirer = str(corps.get("sejour") or ""), corps.get("retirer")
+        if not isinstance(retirer, bool):
+            raise HTTPException(422, "« retirer » doit être vrai ou faux.")
+        if all(s["id"] != rid for s in ETAT["base"].sejours_de(personne)):
+            raise HTTPException(404, "Séjour inconnu de Sillage : relis le chemin.")
+        cle = f"sejour:{rid}"
+        _poser_correction(personne, sorte, [cle], cle if retirer else None, "")
+        return _chemin(personne, hote=request.headers.get("host", ""))
     connues = ETAT["connues"]
     demandees = [str(i) for i in (corps.get("effacer") or [])] + ([str(corps["poser"])] if corps.get("poser") else [])
     if not demandees or any(not connues.get(i) for i in demandees):
@@ -1020,12 +1031,20 @@ def marquer(personne: str, request: Request, corps: dict = Body(...)):
         raise HTTPException(422, "Le nom est vide.")
     effacer = [connues[str(i)] for i in (corps.get("effacer") or [])]
     poser = connues[str(corps["poser"])] if corps.get("poser") else None
+    _poser_correction(personne, sorte, effacer, poser, valeur)
+    return _chemin(personne, hote=request.headers.get("host", ""))
+
+
+def _poser_correction(personne: str, sorte: str, effacer: list[str], poser: str | None, valeur: str) -> None:
+    """Pose la marque, la note au Journal (annulable), puis refait ce qui en dépend."""
     touchees = list(dict.fromkeys(effacer + ([poser] if poser else [])))
     avant = _marques_de(personne, sorte, touchees)
     ETAT["base"].marquer(personne, sorte, effacer, poser, valeur)
-    _noter_correction(personne, sorte, avant, _marques_de(personne, sorte, touchees), valeur)
+    apres = _marques_de(personne, sorte, touchees)
+    if sorte == "hors_temps_forts" and apres == avant:      # 0.32 : déjà retiré (ou déjà remis) : rien à noter ni à refaire
+        return
+    _noter_correction(personne, sorte, avant, apres, valeur)
     _apres_correction(personne)
-    return _chemin(personne, hote=request.headers.get("host", ""))
 
 
 # ================================================================ invités des chambres (0.5)
@@ -1102,7 +1121,6 @@ _ETAT_SEJOUR = {"reserve": "réservé", "en_cours": "en cours", "termine": "term
 CAPACITES = ("repris", "test")          # 0.29 : annoncées dans /health ; Registre n'envoie « repris » ou « test » qu'à qui les a
 REFUS_MINIATURES: dict[str, float] = {}  # 0.29 : photo refusée → quand ; un refus est gardé 10 min (Immich n'est pas relu)
 REFUS_DUREE_S = 600
-PARIS = ZoneInfo("Europe/Paris")        # 0.29 : les dates d'un séjour sont des jours de Paris
 
 
 def _jeton_commun(request: Request) -> None:
@@ -1205,14 +1223,21 @@ def registre_sejour(rid: str, request: Request, corps: dict = Body(...)):
         if not ancien["repris"] and not ancien["test"]:
             accuse["chemin"] = _chemin_chambre(ancien["chambre"])
         return accuse
-    if ancien and ancien["etat"] in ("annule", "termine") and etat != ancien["etat"]:
-        etat = ancien["etat"]                              # jamais rouvert
+    if ancien and ancien["etat"] in ("annule", "termine") and etat != ancien["etat"] \
+            and not (ancien["etat"] == "termine" and etat == "annule"):
+        etat = ancien["etat"]                              # jamais rouvert (0.32 : un séjour terminé peut être annulé)
     base.poser_registre(rid, version, chambre, arrivee, depart, etat, invites, **drapeaux)
     REFUS_MINIATURES.clear()                               # 0.29 : un séjour change, les refus gardés ne valent plus
     base.poser_reglage("registre_dernier_appel", datetime.now().isoformat(timespec="seconds"))
     _noter("sejour", f"Séjour annoncé par Registre : {_nom_chambre(chambre)}, du {historique.date_courte(arrivee)} au "
                      f"{historique.date_courte(depart)} ({_ETAT_SEJOUR.get(etat, etat)}"
                      + (", repris" if drapeaux["repris"] else ", essai" if drapeaux["test"] else "") + ").", "externe", "registre")
+    # 0.32 : une étape de séjour naît, change ou part : les sillages déjà préparés de ses invités sont refaits en fond
+    touches = {i["immich_id"] for i in invites + (ancien["invites"] if ancien else []) if i["immich_id"]}
+    if not drapeaux["test"] or (ancien and not ancien["test"]):
+        prets = sorted(touches & set(base.sillages_prets()))
+        if prets:
+            _demander(prets, par="registre")
     if drapeaux["repris"] or drapeaux["test"]:
         # 0.29 : « repris » (séjour d'avant Registre) ou « test » : rangé, rien d'autre. Ni page d'invité, ni jeton,
         # ni frise, ni oubli d'un séjour noté ; la page de la chambre en cours n'est pas touchée. L'accusé d'un séjour
@@ -1235,23 +1260,6 @@ def _chemin_chambre(chambre: str) -> str:
 
 
 # ---------------------------------------------------------------- souvenirs d'un séjour (0.29)
-
-def _quand_paris(photo: dict) -> datetime | None:
-    """Le moment de la prise de vue en heure de Paris (sans fuseau) : `fileCreatedAt` (instant UTC d'Immich) converti,
-    sinon `localDateTime` pris tel quel comme heure de Paris."""
-    brut = photo.get("fileCreatedAt")
-    if brut:
-        try:
-            moment = datetime.fromisoformat(str(brut).replace("Z", "+00:00"))
-            if moment.tzinfo:
-                return moment.astimezone(PARIS).replace(tzinfo=None)
-        except ValueError:
-            pass
-    try:
-        return datetime.fromisoformat(str(photo.get("localDateTime") or "").replace("Z", "+00:00")).replace(tzinfo=None)
-    except ValueError:
-        return None
-
 
 def _invites_immich(sejour: dict) -> list[dict]:
     """Les invités d'un séjour qui ont un `immich_id` : eux seuls obtiennent des photos (jamais par le nom : un
@@ -1279,13 +1287,13 @@ def registre_photos(rid: str, request: Request, limite: int = Query(24, ge=1, le
     trouvees: dict[str, dict] = {}
     invites = _invites_immich(sejour) if sejour["etat"] != "annule" else []      # annulé : rien ne s'est passé
     if invites:
-        debut = datetime.fromisoformat(sejour["arrivee"]).replace(tzinfo=PARIS) - timedelta(days=1)
-        fin = datetime.fromisoformat(sejour["depart"]).replace(tzinfo=PARIS) + timedelta(days=2)
+        debut = datetime.fromisoformat(sejour["arrivee"]).replace(tzinfo=calcul.PARIS) - timedelta(days=1)
+        fin = datetime.fromisoformat(sejour["depart"]).replace(tzinfo=calcul.PARIS) + timedelta(days=2)
         apres = debut.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")     # marge d'un jour : le tri exact est ici
         avant = fin.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         for inv in invites:
             for p in ETAT["immich"].photos_entre(inv["immich_id"], apres, avant):
-                quand = _quand_paris(p)
+                quand = calcul.quand_paris(p)
                 if p.get("type") != "IMAGE" or not calcul.visible(p) or not _dans_le_sejour(sejour, quand):
                     continue
                 fiche = trouvees.setdefault(p["id"], {"quand": quand, "sur": set()})
@@ -1311,7 +1319,7 @@ def registre_miniature(asset_id: str, request: Request):
     # Les séjours annulés ne comptent pas : aucun invité n'est venu.
     candidats = [s for s in ETAT["base"].registre_tous() if s["etat"] != "annule" and _invites_immich(s)]
     photo = ETAT["immich"].photo(asset_id) if candidats else None        # aucun séjour possible : Immich n'est pas appelé
-    sur, quand = (_personnes_sur(photo), _quand_paris(photo)) if photo else (set(), None)
+    sur, quand = (_personnes_sur(photo), calcul.quand_paris(photo)) if photo else (set(), None)
     if not (photo and photo.get("type") == "IMAGE" and calcul.visible(photo)
             and any(_dans_le_sejour(s, quand) and sur & {i["immich_id"] for i in _invites_immich(s)} for s in candidats)):
         if len(REFUS_MINIATURES) > 5000:
@@ -1331,7 +1339,8 @@ def _pour_invite(c: dict, photos_etapes: dict | None = None) -> dict:
             for e in ch["etapes"]:
                 if not e["masquee"]:
                     photos_etapes.setdefault(e["phare"], []).extend(p["id"] for p in e.get("photos", []) if not p["video"])
-        etapes = [{k: e.get(k) for k in ("cle", "nom", "debut", "fin", "quand", "fois", "age", "vers", "nombre", "phare", "temps_fort")}
+        etapes = [{**{k: e.get(k) for k in ("cle", "nom", "debut", "fin", "quand", "fois", "age", "vers", "nombre", "phare", "temps_fort")},
+                   **({"sejour": True} if e.get("sejour") else {})}
                   for e in ch["etapes"] if not e["masquee"]]
         if etapes:
             chapitres.append({"cle": ch["cle"], "titre": ch["titre"], "etapes": etapes})
@@ -1386,18 +1395,20 @@ def _calculer(inv: dict) -> dict:
     commun, chacun, photos_etapes = None, [], {}
     if len(gens) > 1:
         commun = _ensemble(gens, fiches, lire_marques, photos_etapes)
-    # 0.28 (choix de Julien du 11/12/2026) : à plusieurs, le chemin de chacun aussi, en onglets après « Ensemble »
+    # 0.28 (choix du propriétaire du 11/12/2026) : à plusieurs, le chemin de chacun aussi, en onglets après « Ensemble »
     # À plusieurs, chaque chemin ne prend que les photos permises dans la page commune (M25 : jamais une photo où il y a
     # quelqu'un d'autre que les invités et les hôtes).
     estimees, non_datees = _reperes() if gens else (None, None)
     hotes_ = {h["id"] for h in ETAT["base"].reglage("hotes", [])} if len(gens) > 1 else set()
     tous_ = {g["id"] for g in gens}
+    registre = ETAT["base"].registre_tous() if gens else []      # 0.32 : la table des séjours lue une fois par calcul
     for g in gens:
         fiche = {**fiches.get(g["id"], {"id": g["id"]}), "name": g["nom"]}
         siennes = [p for p in ETAT["immich"].photos_de(g["id"])
                    if len(gens) == 1 or tous_ <= _personnes_sur(p) or _personnes_sur(p) <= {g["id"]} | hotes_]
         c = _pour_invite(calcul.calculer(fiche, siennes, _noms_d_albums, _mots(),
-                                         lire_marques(g["id"]), _muets(), estimees=estimees, non_datees=non_datees), photos_etapes)
+                                         lire_marques(g["id"]), _muets(), estimees=estimees, non_datees=non_datees,
+                                         sejours=ETAT["base"].sejours_de(g["id"], registre)), photos_etapes)
         if c["etapes"]:
             chacun.append(c)
     resultat = {"invites": [p["nom"] for p in inv["personnes"]], "commun": commun, "chacun": chacun,
@@ -1409,7 +1420,7 @@ def _calculer(inv: dict) -> dict:
     hotes = {h["id"] for h in ETAT["base"].reglage("hotes", [])} if len(gens) > 1 else set()
     tous = {g["id"] for g in gens}
     # 0.17 : la date que l'invité voit de chaque photo (None : pas encore datée) et « Aidez-moi à dater » : les photos
-    # d'un invité hors du chemin faute de date (tag des non datées, sans estimation), sauf celles que Julien a écartées.
+    # d'un invité hors du chemin faute de date (tag des non datées, sans estimation), sauf celles que le propriétaire a écartées.
     estimees, non_datees = _reperes()
     photos_gens: set[str] = set()
     ajouts: dict[str, str] = {}                  # 0.26 : jour d'ajout à Immich de chaque photo de la frise
@@ -1611,7 +1622,7 @@ def _rafraichir_tout() -> None:
     ETAT["arbre"] = None
     _preparer([i["jeton"] for i in ETAT["base"].invitations()])
     ETAT["nuit"] = datetime.now().isoformat(timespec="seconds")
-    # 0.25 : chaque sillage vérifié ; 0.25.1 : le mardi (choix de Julien), tous refaits (un album renommé ne change
+    # 0.25 : chaque sillage vérifié ; 0.25.1 : le mardi (choix du propriétaire), tous refaits (un album renommé ne change
     # pas l'empreinte)
     tout_refait = datetime.now().weekday() == JOUR_REFECTION
     _tout_preparer(tout_refait, False, "nuit")
@@ -1869,7 +1880,7 @@ def _vue_invite(jeton: str, inv: dict) -> dict:
 
 
 def _etat_avis(jeton: str) -> dict:
-    """0.17 : ce que l'invité voit de ses avis : « signalé » (en attente), « regardée » (écarté par Julien depuis moins
+    """0.17 : ce que l'invité voit de ses avis : « signalé » (en attente), « regardée » (écarté par le propriétaire depuis moins
     de 30 jours : la date reste), rien sinon ; et le nombre de ses avis acceptés ou corrigés (le merci)."""
     limite = datetime.now().astimezone() - timedelta(days=REGARDEE_JOURS)
     etats: dict[str, dict] = {}
@@ -2018,14 +2029,14 @@ def signalement_traite(request: Request, corps: dict = Body(...)):
 @app.get("/externe/personnes/{immich_id}/etapes")
 def etapes_de(immich_id: str, request: Request):
     """Contrat 1 avec la Gazette (fiche complète d'une personne) : les étapes nommées du chemin de cette personne,
-    mêmes règles que le chemin (photos visibles seulement, corrections de Julien comprises, étapes masquées et sans nom
+    mêmes règles que le chemin (photos visibles seulement, corrections du propriétaire comprises, étapes masquées et sans nom
     écartées), les plus fournies d'abord, 60 au plus. Personne inconnue de Sillage : liste vide (pas d'erreur)."""
     _porte_commune(request)
     fiche = _personnes().get(immich_id) if UUID.match(immich_id) else None
     if not fiche:
         return {"contrat": 1, "etapes": []}
     toutes = [e for ch in _calcul_du_chemin(immich_id, fiche)["chapitres"] for e in ch["etapes"]
-              if e["nom"].strip() and not e["masquee"]]
+              if e["nom"].strip() and not e["masquee"] and (not e.get("sejour") or e["nom_choisi"])]
     toutes.sort(key=lambda e: (-e["nombre"], e["debut"]))
     return {"contrat": 1, "etapes": [{"nom": e["nom"], "annee": int(e["debut"][:4]), "photos": e["nombre"]}
                                      for e in toutes[:ETAPES_MAX]]}
@@ -2156,7 +2167,7 @@ def arbre_invite(jeton: str):
             a = A.annee(p.get("naissance"))
             sortie.update(nom=p.get("nom") or "", naissance=str(a) if a else "", visage=bool(immich))
         elif st in ("mineur", "inconnu"):
-            sortie["nom"] = p.get("nom") or ""         # 0.26.6 (Julien) : nom de famille aussi ; ni visage ni date
+            sortie["nom"] = p.get("nom") or ""         # 0.26.6 (le propriétaire) : nom de famille aussi ; ni visage ni date
         if sortie["visage"]:
             visages[op] = immich
         gens.append(sortie)
@@ -2410,7 +2421,8 @@ SERVICES.ajouter(
         "jeton commun MAISON_JETON). La page d'invitation de chaque chambre en est tirée.",
     ecrit="Rien chez Registre : la réponse à chaque annonce porte le chemin de la page de la chambre, que Registre "
           "donne à Home Assistant.",
-    regle=lambda: bool(maison.jetons()), reglage="MAISON_JETON (jeton commun de la maison)", essai=_essai_registre)
+    regle=lambda: bool(maison.jetons()), reglage="MAISON_JETON (jeton commun de la maison)", essai=_essai_registre,
+    attente=lambda: None if ETAT["base"].reglage("registre_dernier_appel") else "La première annonce de séjour de Registre.")
 # Monté APRÈS la garde : le dernier middleware ajouté passe en premier.
 maison.monter_services(app, SERVICES, lambda r: "sessions" in ETAT and ETAT["sessions"].connecte(r.cookies))
 
@@ -2431,7 +2443,7 @@ async def _meme_origine_des_fiches(request: Request, appel):
 
 def _sans_naissance() -> list[dict] | None:
     """Les personnes de carnet sans date de naissance dans Immich (de quoi calculer leur âge ; la date se met dans Immich).
-    Seules comptent les personnes de carnet : les autres personnes nommées d'Immich ne sont rien que Julien ait à décider.
+    Seules comptent les personnes de carnet : les autres personnes nommées d'Immich ne sont rien que le propriétaire ait à décider.
     carnet muet : le dernier compte lu est gardé (pas de saut) ; jamais lu : rien. Sans carnet relié (pas de jeton commun ou
     aucune fiche liée) : None, il n'y a pas de tuile. Immich muet : le dernier compte aussi, sans faire tomber le calcul."""
     try:
@@ -2453,7 +2465,7 @@ def _sans_naissance() -> list[dict] | None:
 
 
 def _tuiles_a_traiter() -> list[dict]:
-    """Ce qui attend une décision de Julien, et rien d'autre : le dossier de données qui refuse l'écriture (jamais
+    """Ce qui attend une décision du propriétaire, et rien d'autre : le dossier de données qui refuse l'écriture (jamais
     acceptable) et les personnes de carnet sans date de naissance (leur âge ne se calcule pas ; elle se règle dans Immich).
     Ne sont pas publiés : les avis d'invités (traités dans Chambre noire), les compteurs qui informent sans rien attendre."""
     tuiles = []

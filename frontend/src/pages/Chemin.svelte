@@ -148,8 +148,8 @@
     <div class="flex w-full items-center gap-2 sm:w-auto">
       {#if forts > 0}
         <div class="flex gap-1 rounded-xl border p-1" role="group" aria-label="Ce que le chemin montre">
-          <Button variant={tout ? 'ghost' : 'default'} aria-pressed={!tout} onclick={() => (tout = false)}>Temps forts</Button>
-          <Button variant={tout ? 'default' : 'ghost'} aria-pressed={tout} onclick={() => (tout = true)}>Tout</Button>
+          <Button variant="outline" aria-pressed={!tout} onclick={() => (tout = false)}>Temps forts</Button>
+          <Button variant="outline" aria-pressed={tout} onclick={() => (tout = true)}>Tout</Button>
         </div>
       {/if}
       {#if arbre}
@@ -185,6 +185,7 @@
                 <img src={'/api/vignette/' + e.phare} alt="" loading="lazy" />
                 <span class="dit">
                   {#if e.photos?.some((p) => nouvelles.has(p.id))}<span class="neuf">Nouveau</span>{/if}
+                  {#if e.sejour}<span class="sejour">Séjour</span>{/if}
                   <strong class:plume={!!e.nom}>{#if e.masquee}<EyeOff class="mr-1 inline size-4 align-[-2px]" aria-label="Masquée" />{/if}{e.nom || quandDit(e)}</strong>
                   <small>{e.nom ? quandDit(e) + foisDit(e) + ' · ' : ''}{ageDit(e.age, e.vers)}{e.age != null && e.nombre > 1 ? ' · ' : ''}{e.nombre > 1 ? e.nombre + ' photos' : ''}</small>
                 </span>
@@ -243,6 +244,7 @@
 
 <style>
   .neuf { display: inline-block; width: fit-content; margin-bottom: 0.15rem; padding: 0 0.45rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; background: var(--app); color: var(--app-contraste); }
+  .sejour { display: inline-block; width: fit-content; padding: 0 0.45rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; border: 1px solid var(--app); color: var(--app-texte); }
   .chemin { position: relative; --trait: 1.25rem; }
   .chemin::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--trait); width: 3px; margin-left: -1.5px; border-radius: 3px;
                     background: color-mix(in oklab, var(--app) 22%, transparent); }

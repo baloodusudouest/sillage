@@ -1,5 +1,5 @@
 <script>
-  // L'arbre de famille, en plein écran par-dessus le chemin (0.22). 0.24 (Julien, 27/11/2026) : trois vues — Vie 3D
+  // L'arbre de famille, en plein écran par-dessus le chemin (0.22). 0.24 (le propriétaire, 27/11/2026) : trois vues — Vie 3D
   // (ouverte d'emblée ; « Proches » ou « Tout l'arbre »), Éventail et Arbre (complet) ; sablier et hélice retirés — et le
   // champ « Lien avec… » : une deuxième personne, le lien en clair, le chemin qui s'allume sur l'arbre (par le sang
   // d'abord, sinon par les couples), les étapes écrites dessous.
@@ -60,7 +60,7 @@
 
   // 0.23.1 : un chemin que la vue ne peut pas montrer en entier (éventail, arbre de vie) s'affiche en schéma
   // de parenté, de la personne au centre jusqu'à la personne cherchée
-  // 0.26.2 : en Vie 3D, le chemin s'allume sur le cylindre de « Tout l'arbre » (demande de Julien) ; le schéma ne sert
+  // 0.26.2 : en Vie 3D, le chemin s'allume sur le cylindre de « Tout l'arbre » (demande du propriétaire) ; le schéma ne sert
   // plus qu'à l'éventail
   const schema = $derived(!!cible && vue === 'eventail')
   const plat = $derived(VUES.find((v) => v.cle === vue)?.plat || schema)
@@ -208,7 +208,7 @@
       const j = await r.json().catch(() => ({}))
       if (!r.ok) throw new Error(typeof j.detail === 'string' ? j.detail : 'Sillage ne répond pas pour l\'instant.')
       reste = j.propositions_restantes ?? reste
-      envoi = { attente: false, message: j.message || 'Merci, c\'est transmis à Julien', erreur: '' }
+      envoi = { attente: false, message: j.message || 'Merci, c\'est transmis.', erreur: '' }
       formulaire = null
     } catch (e) { envoi = { attente: false, message: '', erreur: e.message } }
   }
@@ -302,7 +302,7 @@
   {/if}
 
   {#if resume}
-    <!-- 0.26.3 (Julien) : plus de pavé qui cache l'arbre : deux boutons seulement ; le lien se lit sur les cartes -->
+    <!-- 0.26.3 (le propriétaire) : plus de pavé qui cache l'arbre : deux boutons seulement ; le lien se lit sur les cartes -->
     <section class="verre resultat" aria-label="Lien de parenté">
       <p class="sr-only" aria-live="polite">{resume.phrase}. {resume.etapes.join(', ')}.</p>
       {#if vue !== 'complet'}<button type="button" onclick={voirComplet}>Voir à plat</button>{/if}
@@ -373,12 +373,12 @@
           {:else}
             <label>Son prénom (et son nom si vous le savez) <input bind:value={formulaire.valeur} autocomplete="off" maxlength="80" /></label>
           {/if}
-          <label>Un mot pour Julien <span class="discret">{formulaire.type === 'lien' || formulaire.type === 'personne' ? '' : '(facultatif)'}</span>
+          <label>Un mot pour votre hôte <span class="discret">{formulaire.type === 'lien' || formulaire.type === 'personne' ? '' : '(facultatif)'}</span>
             <textarea bind:value={formulaire.mot} rows="2" maxlength="300"></textarea>
           </label>
           {#if envoi.erreur}<p class="erreur" role="alert">{envoi.erreur}</p>{/if}
           <div class="actions">
-            <button type="submit" class="plein" disabled={envoi.attente}>{envoi.attente ? 'Envoi…' : 'Envoyer à Julien'}</button>
+            <button type="submit" class="plein" disabled={envoi.attente}>{envoi.attente ? 'Envoi…' : 'Envoyer'}</button>
             <button type="button" class="contour" onclick={() => (formulaire = null)}>Annuler</button>
           </div>
         </form>
@@ -387,7 +387,7 @@
       {:else if reste > 0}
         <div class="actions"><button type="button" class="contour" onclick={ouvrirFormulaire}>Proposer une correction</button></div>
       {:else}
-        <p class="discret petit">Julien a déjà beaucoup de propositions à regarder : merci !</p>
+        <p class="discret petit">Il y a déjà beaucoup de propositions à regarder : merci !</p>
       {/if}
     </section>
   {/if}

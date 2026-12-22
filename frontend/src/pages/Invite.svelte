@@ -3,7 +3,7 @@
   // 0.5 : le chemin montré à un invité des chambres, ouvert par l'adresse à jeton que Home Assistant a demandée.
   // Ni mot de passe, ni corrections, ni lien vers Immich : la photo phare de chaque étape, et rien d'autre.
   // Deux invités : leur chemin commun (par décennie) ; sans photo ensemble, le chemin de chacun.
-  // 0.17 : sous chaque photo, « Pas la bonne année ? » (avis transmis à Julien, jamais écrit dans Immich) ;
+  // 0.17 : sous chaque photo, « Pas la bonne année ? » (avis transmis au propriétaire, jamais écrit dans Immich) ;
   // en bas, « Aidez-moi à dater » : des photos des invités qui attendent leur année. Les photos sont nommées par
   // un identifiant propre à Sillage, jamais par celui d'Immich.
   import { onMount, tick } from 'svelte'
@@ -22,7 +22,7 @@
   let grande = $state(null) // 0.8 : l'étape dont la photo phare est ouverte en grand
   let album = $state(null)  // 0.12 : la photo phare dont on regarde l'album
   let avis = $state({})     // 0.17 : identifiant de photo → avis de l'invité ({ etat: 'signale' | 'regardee', … })
-  let redatees = $state(0)  // 0.17 : avis de cette invitation acceptés ou corrigés par Julien
+  let redatees = $state(0)  // 0.17 : avis de cette invitation acceptés ou corrigés par le propriétaire
   let zoom = $state(null)   // 0.17 : la photo de « Aidez-moi à dater » ouverte en grand
   // 0.22 : l'arbre de famille des invités (masqué côté serveur) ; pas de bouton s'ils ne sont pas dans l'arbre
   let arbre = $state(null)
@@ -108,7 +108,7 @@
   {#if d?.aidez?.length}
     <section class="aidez" aria-labelledby="aidez-titre">
       <h2 id="aidez-titre">Aidez-moi à dater</h2>
-      <p>Ces photos attendent encore leur année. Si un souvenir vous revient, dites-le à Julien.</p>
+      <p>Ces photos attendent encore leur année. Si un souvenir vous revient, dites-le à votre hôte.</p>
       <Repliable titre="Photos à dater" nombre={d.aidez.length}>
       <ul>
         {#each d.aidez as p (p.id)}
@@ -207,6 +207,7 @@
                     </button>
                     <span class="dit">
                       {#if e.qui != null}<span class="qui">{e.qui === 'ensemble' ? 'Ensemble' : prenom(vu.invites[e.qui])}</span>{/if}
+                      {#if e.sejour}<span class="sejour">Séjour</span>{/if}
                       <strong class:plume={!!e.nom}>{e.nom || quandDit(e)}</strong>
                       <small>{e.nom ? quandDit(e) + foisDit(e) : ''}{e.nom && e.age != null ? ' · ' : ''}{ageDit(e.age, e.vers)}{e.nombre > 1 ? (e.nom || e.age != null ? ' · ' : '') + e.nombre + ' photos' : ''}</small>
                     </span>
@@ -260,6 +261,7 @@
   .neuf ul { display: grid; gap: 0.5rem; margin-top: 0.7rem; }
   .neuf button { display: flex; gap: 0.7rem; align-items: center; width: 100%; text-align: left; font-size: var(--text-secondaire); }
   .neuf img { width: 3rem; height: 3rem; flex: none; border-radius: 0.6rem; object-fit: cover; background: var(--secondary); }
+  .sejour { display: inline-block; width: fit-content; padding: 0 0.45rem; border-radius: 999px; font-size: var(--text-petit); font-weight: 600; border: 1px solid var(--app); color: var(--app); }
   .chemin { position: relative; --trait: 1.25rem; }
   .chemin::before { content: ""; position: absolute; top: 0; bottom: 0; left: var(--trait); width: 3px; margin-left: -1.5px; border-radius: 3px;
                     background: color-mix(in oklab, var(--app) 22%, transparent); }

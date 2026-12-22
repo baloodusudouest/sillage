@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.32.0 — 22 décembre 2026 (les séjours dans les temps forts, socle 0.18.1)
+- **Une étape par séjour** : les photos d'une personne prises pendant un de ses séjours (annoncés par Registre, de l'arrivée au départ inclus, jours de Paris) forment une étape à part, marquée « Séjour », nommée « Séjour de juin 2026 » (nom modifiable comme les autres), et temps fort. Les autres photos sont regroupées comme avant. La personne est reconnue par son `immich_id` seul, jamais par son nom ; les séjours annulés et « test » ne comptent pas, les séjours repris comptent ; un séjour sans photo ne fait pas d'étape ; quand deux séjours partagent un jour, la photo va au plus ancien.
+- **Retirer des temps forts** (et remettre) : dans l'étape ouverte, sous le crayon. Gardé sous l'identifiant du séjour (il tient quand le chemin est recalculé), noté au Journal et annulable.
+- La page des invités montre ces étapes dans le chemin de chacun (pas dans « Ensemble »). Les sillages préparés des invités sont refaits quand Registre annonce un séjour. La Gazette ne reçoit une étape de séjour que si son nom a été choisi à la main. Deux étapes séparées par un séjour ne sont plus réunies, même avec le même nom.
+- Un séjour « terminé » peut désormais être annulé (« jamais rouvert » l'en empêchait).
+- **Heure des photos sans fuseau** : prise telle quelle comme heure de Paris (séjours, et photos de séjour données à Registre depuis la 0.29 : elles étaient décalées d'une ou deux heures).
+- **Page des invités** : les phrases qui nommaient le propriétaire disent « votre hôte » ou rien (« Merci, c'est transmis. », « Envoyer », « Votre hôte a regardé, la date reste. »).
+- **Socle 0.18.1** : boutons à bascule (choisi plein, pas choisi en contour), `maison.py`, `journal.py`, écran Connexion, Journal, BoutonMaintenu, Rail, Repliable. La fiche « Registre » est « En attente » tant qu'aucune annonce n'est arrivée (plus « Ne répond pas »).
+- **Jamais essayé sur la vraie installation** (séjours réels de Registre et leurs `immich_id`, heure des photos d'Immich, iPhone).
+
 ## 0.31.0 — 20 décembre 2026 (charte commune 0.17.0)
 Sillage passe à la charte commune du socle 0.17.2 (modèle : Projectionniste 0.7.0, Gazette). Couleur gardée : lavande `#a98fd8` ; `--app-texte` et `--app-contraste` recalculés (contraste de 6,1 sur la carte et de 6,6 pour le texte posé sur la couleur).
 

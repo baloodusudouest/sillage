@@ -11,7 +11,8 @@ import threading
 from datetime import datetime, timedelta
 from pathlib import Path
 
-SORTES = ("pas_elle", "retiree", "phare", "titre", "masquee")
+# 0.32 : « hors_temps_forts » ne porte pas sur une photo mais sur un séjour : son « empreinte » est « sejour:<id Registre> »
+SORTES = ("pas_elle", "retiree", "phare", "titre", "masquee", "hors_temps_forts")
 ISSUES = ("acceptee", "corrigee", "ecartee")     # 0.17 : ce que Millésime a fait d'un avis d'invité
 
 
@@ -239,6 +240,13 @@ class Base:
         with self._verrou:
             ls = self._c.execute("SELECT * FROM registre_sejours ORDER BY arrivee, id").fetchall()
         return [self._registre(l) for l in ls]
+
+    def sejours_de(self, immich_id: str, tous: list[dict] | None = None) -> list[dict]:
+        """0.32 : les séjours de Registre d'une personne (reconnue par son `immich_id` seul, jamais par le nom), sans les
+        annulés ni les « test » ; les « repris » comptent. Du plus ancien au plus récent : {id, arrivee, depart}.
+        `tous` : le résultat de `registre_tous()` déjà lu."""
+        return [{"id": s["id"], "arrivee": s["arrivee"], "depart": s["depart"]} for s in (self.registre_tous() if tous is None else tous)
+                if s["etat"] != "annule" and not s["test"] and any(i.get("immich_id") == immich_id for i in s["invites"])]
 
     @staticmethod
     def _registre(l) -> dict:

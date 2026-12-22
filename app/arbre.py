@@ -3,11 +3,11 @@
 L'arbre vient de carnet (`GET /sillage/arbre`, jeton commun), qui le tient de Treemich. Sillage n'en garde rien sur
 disque : il le lit, le garde dix minutes en mémoire, et en tire la partie reliée à la personne (ou aux invités).
 
-Pour un invité, tout est décidé ici, côté serveur (règle du conseil du 27/11/2026, retenue par Julien) : ce qui est
+Pour un invité, tout est décidé ici, côté serveur (règle du conseil du 27/11/2026, retenue par le propriétaire) : ce qui est
 caché n'est jamais envoyé au navigateur.
 - personne décédée (date de décès connue, ou décès sans date), ou née il y a plus de 100 ans : nom, visage et dates ;
 - personne vivante majeure : nom, visage, année de naissance seulement ;
-- personne mineure, ou dont l'âge n'est pas connu (aucune date) : prénom et nom (0.26.6, choix de Julien du 27/11/2026 ;
+- personne mineure, ou dont l'âge n'est pas connu (aucune date) : prénom et nom (0.26.6, choix du propriétaire du 27/11/2026 ;
   prénom seul avant), ni visage ni date ;
 - case « jamais aux invités » cochée dans carnet : rien (un point sans nom), ses liens restent pour que l'arbre tienne.
 Les identifiants de Treemich et de carnet ne sortent jamais vers un invité : chaque personne y a un identifiant opaque.

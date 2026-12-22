@@ -1,5 +1,5 @@
-// 0.23 : les vues à plat de l'arbre (SVG) : éventail, arbre complet (sablier retiré en 0.24, mise en page dans famille.js). Prototypes validés par Julien le
-// 27/11/2026. 0.27 : dans toutes les vues, les ancêtres en bas et les enfants en haut (choix de Julien, 11/12/2026). Glisser pour se déplacer, pincer (ou molette) pour zoomer, toucher une personne : `surChoix(id)`.
+// 0.23 : les vues à plat de l'arbre (SVG) : éventail, arbre complet (sablier retiré en 0.24, mise en page dans famille.js). Prototypes validés par le propriétaire le
+// 27/11/2026. 0.27 : dans toutes les vues, les ancêtres en bas et les enfants en haut (choix du propriétaire, 11/12/2026). Glisser pour se déplacer, pincer (ou molette) pour zoomer, toucher une personne : `surChoix(id)`.
 // `surligne` ({ ids, aretes }) : le chemin entre deux personnes brille, le reste s'estompe.
 import { miseEnPage, annees, initiales, masquee, prenomNom, teinte } from './famille.js'
 

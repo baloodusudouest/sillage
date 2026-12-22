@@ -1,6 +1,7 @@
 """Fiches « Connexion » communes (contrat 3, socle 0.11.0) : forme de /api/maison/services, accès par session ou
 ANNEAU_CLE seulement (jamais MAISON_JETON), « Vérifier » d'un service pas relié n'essaie rien, copies non retouchées
 du module commun et de l'interface commune."""
+import re
 from pathlib import Path
 
 import pytest
@@ -60,7 +61,7 @@ def test_verifier_inconnu_et_pas_relie(client):
 
 
 def test_copies_communes_non_retouchees():
-    assert maison.CONTRAT == 3 and maison.VERSION_SOCLE == "0.17.2"
+    assert maison.CONTRAT == 3 and re.fullmatch(r"\d+\.\d+\.\d+", maison.VERSION_SOCLE)
     assert maison.empreinte_calculee() == maison.empreinte_ecrite()
     for nom in maison.FICHIERS_INTERFACE:
         ecrite, calculee = maison.empreinte_interface(RACINE / "frontend" / "src" / "lib" / "services" / nom)

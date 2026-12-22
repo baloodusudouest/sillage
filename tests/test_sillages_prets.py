@@ -141,7 +141,7 @@ def test_demarrage_prepare_les_manquants(monde, monkeypatch):
 
 
 def test_refection_complete_le_mardi(monde, monkeypatch):
-    """0.25.1 : chaque nuit, vérification ; la nuit du mardi, tous refaits (choix de Julien)."""
+    """0.25.1 : chaque nuit, vérification ; la nuit du mardi, tous refaits (choix du propriétaire)."""
     import datetime as dt
     appels = []
     monkeypatch.setattr(main, "_tout_preparer", lambda forcer=False, manquants=False, par="": appels.append((forcer, par)) or 0)

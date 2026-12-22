@@ -33,12 +33,12 @@ Variables lues : `MAISON_PASSWORD`, `MAISON_JETON` (communes à la maison), `SIL
 
 ## Dates signalées par les invités (0.17)
 
-- Sur sa page (`/invite/<jeton>`), sous chaque photo du chemin et de « Voir l'album », l'invité trouve « Pas la bonne année ? » : « Vers quelle année ? » (1900 à l'année en cours), case « environ », « Un souvenir pour situer » (facultatif, 120 caractères, texte brut). La photo reste en place avec la marque « signalé » et « Changer d'avis » tant que l'avis n'est pas traité. Écarté par Julien : « Julien a regardé, la date reste » pendant 30 jours. Merci : « Grâce à vous, N photos ont retrouvé leur année. »
+- Sur sa page (`/invite/<jeton>`), sous chaque photo du chemin et de « Voir l'album », l'invité trouve « Pas la bonne année ? » : « Vers quelle année ? » (1900 à l'année en cours), case « environ », « Un souvenir pour situer » (facultatif, 120 caractères, texte brut). La photo reste en place avec la marque « signalé » et « Changer d'avis » tant que l'avis n'est pas traité. Écarté par le propriétaire : « Votre hôte a regardé, la date reste. » pendant 30 jours. Merci : « Grâce à vous, N photos ont retrouvé leur année. »
 - En bas de la page, **« Aidez-moi à dater »** : jusqu'à 12 photos où un invité figure et qui restent hors du chemin faute de date (tag des scans non datés, sans estimation de Millésime).
-- Un avis en attente par invitation et par photo (renvoyer remplace) ; **100 avis en attente par invitation** au plus (au-delà : 429, « Julien a déjà beaucoup de photos à regarder : revenez un peu plus tard. »). Avis traités effacés 90 jours après leur traitement (au démarrage et chaque nuit). Les avis d'une invitation expirée restent jusqu'à leur traitement.
+- Un avis en attente par invitation et par photo (renvoyer remplace) ; **100 avis en attente par invitation** au plus (au-delà : 429, « Il y a déjà beaucoup de photos à regarder : revenez un peu plus tard. »). Avis traités effacés 90 jours après leur traitement (au démarrage et chaque nuit). Les avis d'une invitation expirée restent jusqu'à leur traitement.
 - Côté invité, une photo est nommée par un **identifiant propre à Sillage** (24 caractères, HMAC de l'invitation et de la photo, clé tirée une fois et gardée dans `sillage.db`) : jamais l'identifiant Immich, ni dans les réponses ni dans les adresses (`/api/invite/<jeton>/vignette/<id>`, `/album/<id>`, `/signalement/<id>`).
 - Routes invité (sans mot de passe, le jeton de l'invitation ouvre) : `POST /api/invite/<jeton>/signalement/<id>` (`{"annee": 1987, "environ": true, "mot": "…"}`) et `DELETE` de la même adresse (changer d'avis). Réponse : `{"signalements": {<id>: {"etat": "signale" | "regardee", …}}, "photos_redatees": N}`.
-- Sillage n'écrit toujours rien dans Immich : **Millésime** lit les avis et, sur « Accepter » de Julien, écrit la date.
+- Sillage n'écrit toujours rien dans Immich : **Millésime** lit les avis et, sur « Accepter » du propriétaire, écrit la date.
 
 ### Contrat 1 avec Millésime (jeton commun `MAISON_JETON` ; vide : adresse fermée, 404)
 
@@ -47,7 +47,7 @@ Variables lues : `MAISON_PASSWORD`, `MAISON_JETON` (communes à la maison), `SIL
 
 ### Contrat 1 avec la Gazette (0.20 ; jeton commun `MAISON_JETON` ; vide : adresse fermée, 404)
 
-- `GET /externe/personnes/<id Immich>/etapes` → `{"contrat": 1, "etapes": [{"nom": "Baptême de Camille", "annee": 1987, "photos": 3}]}` : les étapes nommées du chemin de cette personne, pour les suggestions « à valider » de la fiche complète de la Gazette. Mêmes règles que le chemin (photos visibles seulement, corrections de Julien comprises) ; étapes masquées et étapes sans nom écartées ; les plus fournies d'abord (à égalité, la plus ancienne), **60 au plus**. Personne inconnue de Sillage (ou identifiant mal formé) : `{"contrat": 1, "etapes": []}`, code 200. Lecture seule.
+- `GET /externe/personnes/<id Immich>/etapes` → `{"contrat": 1, "etapes": [{"nom": "Baptême de Camille", "annee": 1987, "photos": 3}]}` : les étapes nommées du chemin de cette personne, pour les suggestions « à valider » de la fiche complète de la Gazette. Mêmes règles que le chemin (photos visibles seulement, corrections du propriétaire comprises) ; étapes masquées, étapes sans nom et étapes de séjour au nom non choisi à la main écartées ; les plus fournies d'abord (à égalité, la plus ancienne), **60 au plus**. Personne inconnue de Sillage (ou identifiant mal formé) : `{"contrat": 1, "etapes": []}`, code 200. Lecture seule.
 
 ## Arbre de famille en 3D (0.22)
 
@@ -55,7 +55,7 @@ Sur le chemin d'une personne, le bouton **Arbre** ouvre son arbre relié (toutes
 
 - **Propriétaire** (`GET /api/arbre/<id Immich>`, `GET /api/arbre/vignette/<id Immich>`) : nom, dates, lien de parenté ; « Voir son sillage », « Ouvrir dans carnet » (ou Treemich), selon l'annuaire de l'Anneau.
 - **Invités** (`GET /api/invite/<jeton>/arbre`, `…/arbre/vignette/<id>`) : un seul arbre pour la chambre, invités mis en avant. Masquage décidé par Sillage avant l'envoi : décédé (ou né il y a plus de 100 ans) = tout ; vivant majeur = nom, visage, année de naissance ; mineur ou âge inconnu = prénom seul, ni visage ni date ; case « jamais aux invités » de carnet = un point sans nom. Ni identifiant de Treemich, de carnet ni d'Immich côté invité. Plus rien après la fin du séjour (le jeton expire).
-- **Propositions des invités** (`POST /api/invite/<jeton>/arbre/proposition`) : date, nom, lien ou personne manquante, avec un mot ; 20 par invitation. Gardées par Sillage et envoyées à carnet (`POST /sillage/propositions`) ; carnet muet : renvoyées à la proposition suivante ou la nuit. Julien décide dans carnet › À traiter › Propositions d'invités ; rien n'est écrit sans lui.
+- **Propositions des invités** (`POST /api/invite/<jeton>/arbre/proposition`) : date, nom, lien ou personne manquante, avec un mot ; 20 par invitation. Gardées par Sillage et envoyées à carnet (`POST /sillage/propositions`) ; carnet muet : renvoyées à la proposition suivante ou la nuit. Le propriétaire décide dans carnet › À traiter › Propositions d'invités ; rien n'est écrit sans lui.
 
 ## Tests
 

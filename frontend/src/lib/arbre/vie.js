@@ -1,4 +1,4 @@
-// 0.23 : l'arbre de vie en 3D (prototype validé par Julien le 27/11/2026), chargé à l'ouverture de cette vue.
+// 0.23 : l'arbre de vie en 3D (prototype validé par le propriétaire le 27/11/2026), chargé à l'ouverture de cette vue.
 // Le sens se lit sans réfléchir, même en tournant : un étage par génération à hauteur fixe et nommé (« ↓ Parents »,
 // « ↑ Enfants »…), rotation autour de l'axe vertical seulement (l'arbre ne se renverse jamais), sève lumineuse qui
 // monte des parents vers les enfants (0.27 : ancêtres en bas, enfants en haut, comme les racines d'un arbre), lien écrit sur chaque carte. Toucher une carte : `surChoix(id)`.
